@@ -1,6 +1,7 @@
 import { useCategories } from '../CategoriesContext'
+import { normalizarQuantidade } from '../utils/nfceUtils'
 import jsPDF from 'jspdf'
-import 'jspdf-autotable'
+import autoTable from 'jspdf-autotable'
 import Papa from 'papaparse'
 
 const fmtDate = (ts) => {
@@ -11,6 +12,12 @@ const fmtDate = (ts) => {
 
 const fmtVal = (v) =>
   v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+const fmtQtd = (q) => {
+  const n = Number(q)
+  if (!Number.isFinite(n)) return '1'
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
+}
 
 function StatusBadge({ status }) {
   const s = status || 'pendente'
@@ -24,7 +31,7 @@ function StatusBadge({ status }) {
   )
 }
 
-export default function TransactionList({ transactions, loading, onEdit, onDelete, onMarkPaid, currentAccount }) {
+export default function TransactionList({ transactions, loading, onEdit, onDelete, onMarkPaid, currentAccount, isAdmin = true }) {
   const { getCategoryMeta } = useCategories()
 
   const exportCSV = () => {
@@ -48,8 +55,8 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
 
   const exportPDF = () => {
     const doc = new jsPDF()
-    const tableColumn = ["Data", "Descrição", "Qtd.", "Valor Unit.", "Valor Total"];
-    const tableRows = [];
+    const tableColumn = ["Data", "Descrição", "Qtd.", "Valor Unit.", "Valor Total"]
+    const tableRows = []
 
     transactions.forEach(t => {
       const rowData = [
@@ -58,31 +65,31 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
         t.qtd || 1,
         `R$ ${fmtVal(t.valorUnit || t.value)}`,
         `R$ ${fmtVal(t.value)}`
-      ];
-      tableRows.push(rowData);
-    });
+      ]
+      tableRows.push(rowData)
+    })
 
     const total = transactions.reduce((acc, t) => acc + (t.value || 0), 0)
 
-    doc.setFontSize(18);
-    doc.text("Relatório de Despesas da Obra", 14, 22);
-    
-    doc.setFontSize(12);
-    doc.text(`Total do Relatório: R$ ${fmtVal(total)}`, 14, 32);
+    doc.setFontSize(18)
+    doc.text("Relatório de Despesas da Obra", 14, 22)
 
-    doc.autoTable({
+    doc.setFontSize(12)
+    doc.text(`Total do Relatório: R$ ${fmtVal(total)}`, 14, 32)
+
+    autoTable(doc, {
       head: [tableColumn],
       body: tableRows,
       startY: 40,
-    });
+    })
 
-    doc.save('relatorio_construcao.pdf');
+    doc.save('relatorio_construcao.pdf')
   }
 
   if (loading) return (
     <div className="list-card">
       <div className="empty-state">
-        <i className="ti ti-loader" aria-hidden="true" />
+        <i className="ti ti-loader loading-spinner" aria-hidden="true" />
         Carregando...
       </div>
     </div>
@@ -100,11 +107,11 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
   if (currentAccount === 'construcao') {
     return (
       <div className="list-card">
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 15 }}>
-          <button className="btn-sm secondary" onClick={exportCSV} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="list-toolbar">
+          <button className="btn-sm secondary" onClick={exportCSV}>
             <i className="ti ti-file-spreadsheet" aria-hidden="true" /> Exportar CSV
           </button>
-          <button className="btn-sm secondary" onClick={exportPDF} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="btn-sm secondary" onClick={exportPDF}>
             <i className="ti ti-file-text" aria-hidden="true" /> Exportar PDF
           </button>
         </div>
@@ -114,7 +121,7 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
           <div>Qtd.</div>
           <div>Valor Unit.</div>
           <div>Valor Total</div>
-          <div>Ações</div>
+          <div style={{ textAlign: 'right' }}>Ações</div>
         </div>
 
         {transactions.map(t => {
@@ -124,38 +131,48 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
               <div className="date-cell">
                 {fmtDate(t.dueDate)}
               </div>
-              <div className="desc-cell" style={{ justifyContent: 'center' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', marginBottom: 4 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className="cat-dot" style={{ background: meta.color, flexShrink: 0 }} />
-                    <span title={t.description} className="desc-text" style={{ fontWeight: 600 }}>{t.description}</span>
+              <div className="desc-cell">
+                <div className="desc-title">
+                  <span
+                    className="cat-icon-pill"
+                    style={{ background: `${meta.color}1F`, color: meta.color }}
+                  >
+                    <i className={`ti ${meta.icon || 'ti-dots'}`} aria-hidden="true" />
+                  </span>
+                  <div className="desc-text-group">
+                    <span title={t.description} className="desc-text">{t.description}</span>
+                    {t.category && <span className="desc-cat-sub">{t.category}</span>}
                   </div>
-                  {t.category && <span style={{ fontSize: 11, color: '#777', marginTop: 2, marginLeft: 14 }}>{t.category}</span>}
                 </div>
-                <div className="desc-meta-dates" style={{ marginLeft: 0 }}>
+                <div className="desc-meta-dates">
                   <span className="meta-due-date">
-                    <i className="ti ti-calendar" aria-hidden="true" style={{ marginRight: '3px' }}></i>
+                    <i className="ti ti-calendar" aria-hidden="true" style={{ marginRight: '3px' }} />
                     {fmtDate(t.dueDate)}
                   </span>
-                  <span className="installment-tag" style={{ marginLeft: 6 }}>
-                    Qtd: {t.qtd || 1} | R$ {fmtVal(t.valorUnit || t.value)}
+                  <span className="installment-tag">
+                    Qtd: {fmtQtd(t.qtd || 1)} · R$ {fmtVal(t.valorUnit || t.value)}
                   </span>
                 </div>
               </div>
               <div className="qtd-cell">
-                {t.qtd || 1}
+                {fmtQtd(t.qtd || 1)}
               </div>
               <div className="unit-cell">
                 R$ {fmtVal(t.valorUnit || t.value)}
               </div>
-              <div className="value-cell expense" style={{ justifyContent: 'flex-start', alignSelf: 'center' }}>
+              <div className="value-cell expense">
                 R$ {fmtVal(t.value || 0)}
               </div>
-              <div className="actions" style={{ alignSelf: 'center' }}>
+              <div className="actions">
                 <button className="act-btn" title="Editar" onClick={() => onEdit(t)}>
                   <i className="ti ti-edit" aria-hidden="true" />
                 </button>
-                <button className="act-btn danger" title="Excluir" onClick={() => onDelete(t.id)}>
+                <button
+                  className="act-btn danger"
+                  title={isAdmin ? "Excluir" : "Apenas administradores podem excluir"}
+                  onClick={() => onDelete(t.id)}
+                  disabled={!isAdmin}
+                >
                   <i className="ti ti-trash" aria-hidden="true" />
                 </button>
               </div>
@@ -174,7 +191,7 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
         <div>Pagamento</div>
         <div>Valor</div>
         <div>Status</div>
-        <div>Ações</div>
+        <div style={{ textAlign: 'right' }}>Ações</div>
       </div>
 
       {transactions.map(t => {
@@ -186,24 +203,34 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
           <div className="list-row" key={t.id}>
             <div className="desc-cell">
               <div className="desc-title">
-                <span className="cat-dot" style={{ background: meta.color, flexShrink: 0 }} />
-                <span title={t.description} className="desc-text">{t.description}</span>
+                <span
+                  className="cat-icon-pill"
+                  style={{ background: `${meta.color}1F`, color: meta.color }}
+                >
+                  <i className={`ti ${meta.icon || 'ti-dots'}`} aria-hidden="true" />
+                </span>
+                <div className="desc-text-group">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    <span title={t.description} className="desc-text">{t.description}</span>
+                    {t.installmentNum && (
+                      <span className="installment-tag">{t.installmentNum}/{t.installmentTotal}</span>
+                    )}
+                  </div>
+                  {t.category && <span className="desc-cat-sub">{t.category}</span>}
+                </div>
                 {t.qtd && t.valorUnit && (
-                  <span className="installment-tag" style={{ marginLeft: 6, fontSize: '0.8rem', color: '#666' }}>
-                    (Qtd: {t.qtd} | Unit: R$ {fmtVal(t.valorUnit)})
+                  <span className="installment-tag">
+                    Qtd: {fmtQtd(normalizarQuantidade(t.qtd, t.unidade, t.valorUnit, (Number(t.value) || 0) + (Number(t.desconto) || 0)))}{t.unidade ? ` ${t.unidade}` : ''} · Unit: R$ {fmtVal(t.valorUnit)}
                   </span>
-                )}
-                {t.installmentNum && (
-                  <span className="installment-tag">({t.installmentNum}/{t.installmentTotal})</span>
                 )}
               </div>
               <div className="desc-meta-dates">
                 <span className={`meta-due-date${isOverdue ? ' overdue' : ''}`}>
-                  <i className="ti ti-calendar" aria-hidden="true" style={{ marginRight: '3px' }}></i>
+                  <i className="ti ti-calendar" aria-hidden="true" style={{ marginRight: '3px' }} />
                   Venc. {fmtDate(t.dueDate)}
                 </span>
                 <span className="meta-pay-date">
-                  <i className="ti ti-check" aria-hidden="true" style={{ marginRight: '3px' }}></i>
+                  <i className="ti ti-check" aria-hidden="true" style={{ marginRight: '3px' }} />
                   Pag. {t.paymentDate ? fmtDate(t.paymentDate) : '—'}
                 </span>
               </div>
@@ -232,7 +259,12 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
               <button className="act-btn" title="Editar" onClick={() => onEdit(t)}>
                 <i className="ti ti-edit" aria-hidden="true" />
               </button>
-              <button className="act-btn danger" title="Excluir" onClick={() => onDelete(t.id)}>
+              <button
+                className="act-btn danger"
+                title={isAdmin ? "Excluir" : "Apenas administradores podem excluir"}
+                onClick={() => onDelete(t.id)}
+                disabled={!isAdmin}
+              >
                 <i className="ti ti-trash" aria-hidden="true" />
               </button>
             </div>

@@ -1,0 +1,270 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Finance App (despesas-familiar-584c3)
+// ===============================================================
+//
+// SECURITY ARCHITECTURE NOTE:
+// This application currently does NOT initialize Firebase Authentication
+// (`firebase/auth` is not configured, so `request.auth` is always `null`)
+// and performs login against the Firestore `users` collection.
+// Because `request.auth` is unavailable, these prototype rules enforce
+// default-deny on all other collections, strict schema/type/enum/size
+// validation on `create` and `update`, and immutable-field protection on
+// `update`, while permitting client `read` and `delete` on the 3 app
+// collections so existing features (including transaction/receipt deletion)
+// work as expected.
+//
+// RECOMMENDATION FOR PRODUCTION:
+// Migrate authentication to Firebase Auth with custom claims for roles
+// (`Administrador`, `Editor`, `Visualizador`), remove plaintext passwords
+// from Firestore, and require `isAuthenticated()` / role checks on every
+// rule below.
+//
+// ---------------------------------------------------------------
+// Collection: transactions
+// Document ID: auto-generated
+// Fields:
+//   - account: string (required on create, enum: 'pessoal' | 'construcao')
+//   - type: string (required, enum: 'receita' | 'despesa')
+//   - description: string (required, 1..500 chars)
+//   - category: string (required, 1..100 chars)
+//   - value: number (required, 0..1000000000)
+//   - dueDate: timestamp (required)
+//   - paymentDate: timestamp | null (optional)
+//   - status: string (required, enum: 'pago' | 'pendente')
+//   - installments: int (required on create, 1..360)
+//   - installmentNum: int (optional, 1..360)
+//   - installmentTotal: int (optional, 1..360)
+//   - qtd: number (optional, 0..1000000000)
+//   - unidade: string (optional, 0..20 chars)
+//   - valorUnit: number (optional, 0..1000000000)
+//   - desconto: number (optional, 0..1000000000)
+//   - valorBruto: number (optional, 0..1000000000)
+//   - storeName: string (optional, 0..200 chars)
+//   - cnpj: string (optional, 0..30 chars)
+//   - numeroNota: string (optional, 0..50 chars)
+//   - serie: string (optional, 0..20 chars)
+//   - chaveAcesso: string (optional, 0..100 chars)
+//   - origem: string (optional, 0..30 chars)
+//   - receiptId: string (optional, 0..100 chars)
+//   - receiptDate: string (optional, 0..30 chars)
+//   - receiptTotal: number (optional, 0..1000000000)
+//   - receiptDiscount: number (optional, 0..1000000000)
+//   - receiptItemIndex: int (optional, 0..10000)
+//   - receiptConsolidated: bool (optional)
+//   - receiptItems: list (optional, max 500 items)
+//   - createdBy: string (optional, 0..100 chars)
+//   - createdAt: timestamp (required on create, immutable on update)
+//
+// Collection: categories
+// Document ID: auto-generated or `{account}_{type}_{slug}`
+// Fields:
+//   - name: string (required, 1..100 chars)
+//   - color: string (required, 3..30 chars)
+//   - icon: string (required, 1..60 chars)
+//   - type: string (required, enum: 'receita' | 'despesa', immutable)
+//   - account: string (required, enum: 'pessoal' | 'construcao', immutable)
+//
+// Collection: users
+// Document ID: auto-generated
+// Fields:
+//   - username: string (required, 1..100 chars)
+//   - email: string (required, valid email, max 254 chars)
+//   - password: string (required, 1..128 chars)
+//   - profile: string (required, enum: 'Administrador' | 'Editor' | 'Visualizador')
+//   - photo: string (optional, base64 data URL or empty, max 500000 chars)
+//   - createdAt: timestamp (required on create, immutable on update)
+//   - updatedAt: timestamp (optional)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Auth & Ownership helpers (ready for future Firebase Auth migration)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        (isAuthenticated() && request.resource.data.uid == request.auth.uid);
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Schema & Field helpers
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    function isValidNonNegNumber(val, maxVal) {
+      return val is number && val >= 0 && val <= maxVal;
+    }
+
+    function isValidOptionalNonNegNumber(data, field, maxVal) {
+      return !(field in data) || isValidNonNegNumber(data[field], maxVal);
+    }
+
+    function isValidOptionalIntRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalTimestampOrNull(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidTransaction(data) {
+      return hasOnlyAllowedFields([
+          'account', 'type', 'description', 'category', 'value',
+          'dueDate', 'paymentDate', 'status', 'installments',
+          'installmentNum', 'installmentTotal',
+          'qtd', 'unidade', 'valorUnit', 'desconto', 'valorBruto',
+          'storeName', 'cnpj', 'numeroNota', 'serie', 'chaveAcesso', 'origem',
+          'receiptId', 'receiptDate', 'receiptTotal', 'receiptDiscount',
+          'receiptItemIndex', 'receiptConsolidated', 'receiptItems',
+          'createdBy', 'createdAt'
+        ]) &&
+        hasRequiredFields(['type', 'description', 'category', 'value', 'dueDate', 'status']) &&
+        (!('account' in data) || data.account in ['pessoal', 'construcao']) &&
+        data.type in ['receita', 'despesa'] &&
+        isValidString(data.description, 1, 500) &&
+        isValidString(data.category, 1, 100) &&
+        isValidNonNegNumber(data.value, 1000000000) &&
+        data.dueDate is timestamp &&
+        isValidOptionalTimestampOrNull(data, 'paymentDate') &&
+        data.status in ['pago', 'pendente'] &&
+        isValidOptionalIntRange(data, 'installments', 1, 360) &&
+        isValidOptionalIntRange(data, 'installmentNum', 1, 360) &&
+        isValidOptionalIntRange(data, 'installmentTotal', 1, 360) &&
+        isValidOptionalNonNegNumber(data, 'qtd', 1000000000) &&
+        isValidOptionalString(data, 'unidade', 0, 20) &&
+        isValidOptionalNonNegNumber(data, 'valorUnit', 1000000000) &&
+        isValidOptionalNonNegNumber(data, 'desconto', 1000000000) &&
+        isValidOptionalNonNegNumber(data, 'valorBruto', 1000000000) &&
+        isValidOptionalString(data, 'storeName', 0, 200) &&
+        isValidOptionalString(data, 'cnpj', 0, 30) &&
+        isValidOptionalString(data, 'numeroNota', 0, 50) &&
+        isValidOptionalString(data, 'serie', 0, 20) &&
+        isValidOptionalString(data, 'chaveAcesso', 0, 100) &&
+        isValidOptionalString(data, 'origem', 0, 30) &&
+        isValidOptionalString(data, 'receiptId', 0, 100) &&
+        isValidOptionalString(data, 'receiptDate', 0, 30) &&
+        isValidOptionalNonNegNumber(data, 'receiptTotal', 1000000000) &&
+        isValidOptionalNonNegNumber(data, 'receiptDiscount', 1000000000) &&
+        isValidOptionalIntRange(data, 'receiptItemIndex', 0, 10000) &&
+        (!('receiptConsolidated' in data) || data.receiptConsolidated is bool) &&
+        (!('receiptItems' in data) || isValidList(data.receiptItems, 500)) &&
+        isValidOptionalString(data, 'createdBy', 0, 100) &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidCategory(data) {
+      return hasOnlyAllowedFields(['name', 'color', 'icon', 'type', 'account']) &&
+        hasRequiredFields(['name', 'color', 'icon', 'type', 'account']) &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.color, 3, 30) &&
+        isValidString(data.icon, 1, 60) &&
+        data.type in ['receita', 'despesa'] &&
+        data.account in ['pessoal', 'construcao'];
+    }
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'username', 'email', 'password', 'profile', 'photo', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['username', 'email', 'password', 'profile', 'createdAt']) &&
+        isValidString(data.username, 1, 100) &&
+        isValidEmail(data.email) &&
+        isValidString(data.password, 1, 128) &&
+        data.profile in ['Administrador', 'Editor', 'Visualizador'] &&
+        isValidOptionalString(data, 'photo', 0, 500000) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Transactions (Personal, Construction, and NFC-e Receipt items)
+    match /transactions/{transactionId} {
+      allow read: if true;
+      allow create: if isValidTransaction(request.resource.data) &&
+        hasRequiredFields(['account', 'installments', 'createdAt']);
+      allow update: if isValidTransaction(request.resource.data) &&
+        (!('createdAt' in resource.data) ||
+          request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if true;
+    }
+
+    // Categories (Expense & Income categories per account)
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create: if isValidCategory(request.resource.data);
+      allow update: if isValidCategory(request.resource.data) &&
+        areImmutableFieldsUnchanged(['type', 'account']);
+      allow delete: if true;
+    }
+
+    // Users (Custom user registry; migrate to Firebase Auth for production)
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if isValidUser(request.resource.data);
+      allow update: if isValidUser(request.resource.data) &&
+        (!('createdAt' in resource.data) ||
+          request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if true;
+    }
+
+    // Default deny for all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

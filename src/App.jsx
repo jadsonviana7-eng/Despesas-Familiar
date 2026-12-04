@@ -2,9 +2,11 @@ import { useState, useEffect, useMemo } from 'react'
 import { db } from './firebase'
 import {
   collection, addDoc, updateDoc, deleteDoc,
-  doc, query, where, onSnapshot, orderBy, Timestamp
+  doc, query, where, onSnapshot, orderBy, Timestamp, writeBatch
 } from 'firebase/firestore'
 import { CategoriesProvider, useCategories } from './CategoriesContext'
+import { ThemeProvider, useTheme } from './ThemeContext'
+import { ConfirmProvider, useConfirm } from './ConfirmContext'
 import TransactionModal from './components/TransactionModal'
 import ConstructionTransactionModal from './components/ConstructionTransactionModal'
 import LoginScreen from './components/LoginScreen'
@@ -12,7 +14,12 @@ import MonthPicker from './components/MonthPicker'
 import Summary from './components/Summary'
 import CategoryCharts from './components/CategoryCharts'
 import TransactionList from './components/TransactionList'
-import SettingsModal from './components/SettingsModal'
+import SettingsPage from './components/SettingsPage'
+import ReportsPage from './components/ReportsPage'
+import ReceiptsPage from './components/ReceiptsPage'
+import ImportReceiptModal from './components/ImportReceiptModal'
+import Sidebar from './components/Sidebar'
+import FirestorePermissionAlert from './components/FirestorePermissionAlert'
 import './App.css'
 
 const FILTER_OPTIONS = [
@@ -34,15 +41,24 @@ function FinanceApp() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [activeView, setActiveView] = useState('dashboard') // 'dashboard' | 'receipts' | 'reports' | 'settings'
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('fin_sidebar_collapsed') === 'true' } catch { return false }
+  })
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [totalConstruction, setTotalConstruction] = useState(0)
+  const [previousBalance, setPreviousBalance] = useState(0)
 
   const { currentAccount, setCurrentAccount } = useCategories()
+  const { theme, toggleTheme } = useTheme()
+  const { confirmDelete } = useConfirm()
   const [users, setUsers] = useState([])
   const [currentUser, setCurrentUser] = useState(null)
   const [userDropdownOpen, setUserDropdownOpen] = useState(false)
   const [userAuthLoading, setUserAuthLoading] = useState(true)
+  const [permissionDenied, setPermissionDenied] = useState(false)
 
   // Escuta usuários em tempo real
   useEffect(() => {
@@ -61,6 +77,9 @@ function FinanceApp() {
       setUserAuthLoading(false)
     }, (err) => {
       console.error(err)
+      if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+        setPermissionDenied(true)
+      }
       setUserAuthLoading(false)
     })
     return () => unsub()
@@ -80,6 +99,11 @@ function FinanceApp() {
         }
       })
       setTotalConstruction(sum)
+    }, (err) => {
+      console.error(err)
+      if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+        setPermissionDenied(true)
+      }
     })
     return () => unsub()
   }, [currentAccount, filter])
@@ -92,6 +116,34 @@ function FinanceApp() {
       photo: ''
     }
   }, [currentUser])
+
+  // Calcula o saldo acumulado de todos os meses anteriores ao mês selecionado (conta Pessoal)
+  useEffect(() => {
+    if (showAll || currentAccount !== 'pessoal') {
+      setPreviousBalance(0)
+      return
+    }
+    const startOfMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0)
+    const q = query(
+      collection(db, 'transactions'),
+      where('dueDate', '<', Timestamp.fromDate(startOfMonth))
+    )
+    const unsub = onSnapshot(q, (snapshot) => {
+      let acc = 0
+      snapshot.docs.forEach(d => {
+        const data = d.data()
+        const isPessoal = !data.account || data.account === 'pessoal'
+        if (!isPessoal) return
+        const val = Number(data.value) || 0
+        if (data.type === 'receita') acc += val
+        else if (data.type === 'despesa') acc -= val
+      })
+      setPreviousBalance(Math.round(acc * 100) / 100)
+    }, (err) => {
+      console.error('Erro ao calcular saldo anterior:', err)
+    })
+    return () => unsub()
+  }, [currentYear, currentMonth, currentAccount, showAll])
 
   useEffect(() => {
     let q;
@@ -113,6 +165,12 @@ function FinanceApp() {
 
     const unsub = onSnapshot(q, (snapshot) => {
       setTransactions(snapshot.docs.map(d => ({ id: d.id, ...d.data() })))
+      setLoading(false)
+    }, (err) => {
+      console.error(err)
+      if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+        setPermissionDenied(true)
+      }
       setLoading(false)
     })
     return () => unsub()
@@ -186,8 +244,34 @@ function FinanceApp() {
   }
 
   const handleDelete = async (id) => {
-    if (!confirm('Excluir este lançamento?')) return
-    await deleteDoc(doc(db, 'transactions', id))
+    if (activeUser?.profile !== 'Administrador') {
+      alert('Permissão negada: apenas usuários com perfil de Administrador podem excluir lançamentos.')
+      return
+    }
+    const target = transactions.find(t => t.id === id)
+    const itemVal = target?.value != null
+      ? `R$ ${Number(target.value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : ''
+
+    await confirmDelete({
+      title: 'Excluir lançamento',
+      description: 'Este lançamento será removido permanentemente do seu controle financeiro.',
+      itemName: target?.description || 'Lançamento selecionado',
+      itemMeta: [target?.category, itemVal].filter(Boolean).join(' • '),
+      confirmLabel: 'Excluir lançamento',
+      onConfirm: async () => {
+        try {
+          await deleteDoc(doc(db, 'transactions', id))
+        } catch (err) {
+          console.error('Erro ao excluir lançamento:', err)
+          if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+            setPermissionDenied(true)
+          } else {
+            alert('Erro ao excluir lançamento do banco de dados.')
+          }
+        }
+      }
+    })
   }
 
   const handleMarkPaid = async (t) => {
@@ -196,14 +280,89 @@ function FinanceApp() {
     })
   }
 
+  const handleImportReceiptBatch = async (payload) => {
+    const dueTs = Timestamp.fromDate(new Date(`${payload.data}T12:00:00`))
+    const payTs = payload.status === 'pago' ? dueTs : null
+    const receiptId = `rec_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const nowTs = Timestamp.now()
+
+    if (payload.modo === 'itens' && payload.itens.length > 0) {
+      // Usa writeBatch em blocos de até 400 docs para importar rápido (ex: 152+ itens)
+      const CHUNK_SIZE = 400
+      for (let i = 0; i < payload.itens.length; i += CHUNK_SIZE) {
+        const chunk = payload.itens.slice(i, i + CHUNK_SIZE)
+        const batch = writeBatch(db)
+        chunk.forEach((item, idx) => {
+          const ref = doc(collection(db, 'transactions'))
+          batch.set(ref, {
+            account: payload.account,
+            type: 'despesa',
+            description: item.descricao,
+            category: item.categoria || payload.categoriaPadrao || 'Outros',
+            qtd: item.quantidade,
+            unidade: item.unidade || 'UN',
+            valorUnit: item.valorUnitario,
+            desconto: item.desconto || 0,
+            valorBruto: item.valorBruto,
+            value: item.valorTotal,
+            storeName: payload.storeName,
+            cnpj: payload.cnpj || '',
+            numeroNota: payload.numeroNota || '',
+            serie: payload.serie || '',
+            chaveAcesso: payload.chaveAcesso || '',
+            origem: payload.origem || 'qr',
+            receiptId,
+            receiptDate: payload.data,
+            receiptTotal: payload.valorTotalNota,
+            receiptDiscount: payload.descontoTotal || 0,
+            receiptItemIndex: i + idx + 1,
+            dueDate: dueTs,
+            paymentDate: payTs,
+            status: payload.status,
+            installments: 1,
+            createdBy: activeUser?.username || 'Usuário',
+            createdAt: nowTs
+          })
+        })
+        await batch.commit()
+      }
+    } else {
+      await addDoc(collection(db, 'transactions'), {
+        account: payload.account,
+        type: 'despesa',
+        description: `${payload.storeName}${payload.numeroNota ? ` - NF ${payload.numeroNota}` : ''}`,
+        category: payload.categoriaPadrao || 'Outros',
+        value: payload.valorTotalNota,
+        storeName: payload.storeName,
+        cnpj: payload.cnpj || '',
+        numeroNota: payload.numeroNota || '',
+        serie: payload.serie || '',
+        chaveAcesso: payload.chaveAcesso || '',
+        origem: payload.origem || 'qr',
+        receiptId,
+        receiptDate: payload.data,
+        receiptTotal: payload.valorTotalNota,
+        receiptDiscount: payload.descontoTotal || 0,
+        receiptConsolidated: true,
+        receiptItems: payload.itens || [],
+        dueDate: dueTs,
+        paymentDate: payTs,
+        status: payload.status,
+        installments: 1,
+        createdBy: activeUser?.username || 'Usuário',
+        createdAt: nowTs
+      })
+    }
+  }
+
   const monthLabel = new Date(currentYear, currentMonth, 1)
     .toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
 
   if (userAuthLoading) {
     return (
-      <div className="login-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
-        <i className="ti ti-loader" style={{ fontSize: 36, animation: 'spin 1s linear infinite', color: 'var(--green)' }} aria-hidden="true" />
-        <span style={{ marginTop: 15, fontSize: 14, fontWeight: 600, color: '#666' }}>Carregando...</span>
+      <div className="loading-screen">
+        <i className="ti ti-loader loading-spinner" aria-hidden="true" />
+        <span>Carregando...</span>
       </div>
     )
   }
@@ -219,205 +378,327 @@ function FinanceApp() {
     )
   }
 
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev
+      try { localStorage.setItem('fin_sidebar_collapsed', String(next)) } catch {}
+      return next
+    })
+  }
+
+  const handleLogout = () => {
+    setCurrentUser(null)
+    localStorage.removeItem('fin_current_user_id')
+    setUserDropdownOpen(false)
+    setMobileNavOpen(false)
+  }
+
+  const pageTitle = activeView === 'settings'
+    ? 'Configurações'
+    : activeView === 'reports'
+      ? 'Relatórios'
+      : activeView === 'receipts'
+        ? 'Cupons & Comparador'
+        : currentAccount === 'construcao'
+          ? 'Construção'
+          : 'Finanças Pessoais'
+
+  const pageSubtitle = activeView === 'settings'
+    ? 'Preferências do sistema'
+    : activeView === 'reports'
+      ? 'Impressão & Exportação PDF'
+      : activeView === 'receipts'
+        ? 'Compras item a item & preços'
+        : 'Painel financeiro'
+
   return (
-    <div className="app">
-      <div className="top-bar">
-        <div className="logo">
-          <i className="ti ti-wallet" aria-hidden="true" />
-          Finanças
-        </div>
+    <div className={`app-shell${sidebarCollapsed ? ' sidebar-is-collapsed' : ''}`}>
+      <Sidebar
+        currentAccount={currentAccount}
+        activeView={activeView}
+        activeUser={activeUser}
+        theme={theme}
+        collapsed={sidebarCollapsed}
+        mobileOpen={mobileNavOpen}
+        onToggleCollapse={toggleSidebarCollapsed}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onSelectAccount={(acc) => { setCurrentAccount(acc); setActiveView('dashboard') }}
+        onOpenReceipts={() => setActiveView('receipts')}
+        onOpenImportReceipt={() => setReceiptModalOpen(true)}
+        onOpenReports={() => setActiveView('reports')}
+        onOpenSettings={() => setActiveView('settings')}
+        onNewTransaction={() => {
+          if (activeView !== 'dashboard') setActiveView('dashboard')
+          setEditing(null)
+          setModalOpen(true)
+        }}
+        onToggleTheme={toggleTheme}
+        onLogout={handleLogout}
+      />
 
-        <div className="month-nav">
-          <button className="nav-btn" onClick={() => navigateMonth(-1)} aria-label="Mês anterior" disabled={showAll}>
-            <i className="ti ti-chevron-left" aria-hidden="true" />
-          </button>
-          <button className="month-label" onClick={() => !showAll && setMonthPickerOpen(true)} disabled={showAll}>
-            {showAll ? 'Todos os Meses' : monthLabel}
-          </button>
-          <button className="nav-btn" onClick={() => navigateMonth(1)} aria-label="Próximo mês" disabled={showAll}>
-            <i className="ti ti-chevron-right" aria-hidden="true" />
-          </button>
-        </div>
+      <main className="app-main">
+        <div className="app">
+          {permissionDenied && (
+            <FirestorePermissionAlert onClose={() => setPermissionDenied(false)} />
+          )}
+          <header className="top-bar no-print">
+            <div className="top-bar-left">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Abrir menu de navegação"
+                aria-expanded={mobileNavOpen}
+                aria-controls="app-sidebar"
+              >
+                <i className="ti ti-menu-2" aria-hidden="true" />
+              </button>
 
-        <div className="top-bar-right">
-          <div 
-            className="user-profile-header"
-            onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-          >
-            {activeUser.photo ? (
-              <img src={activeUser.photo} alt={activeUser.username} className="header-avatar" />
-            ) : (
-              <div className="header-avatar-placeholder">
-                {activeUser.username ? activeUser.username.charAt(0) : 'U'}
+              <div className="logo">
+                <span className="logo-mark mobile-only-logo">
+                  <i
+                    className={
+                      activeView === 'settings'
+                        ? 'ti ti-settings'
+                        : activeView === 'reports'
+                          ? 'ti ti-file-analytics'
+                          : currentAccount === 'construcao'
+                            ? 'ti ti-hammer'
+                            : 'ti ti-wallet'
+                    }
+                    aria-hidden="true"
+                  />
+                </span>
+                <div className="logo-text-wrap">
+                  <span className="topbar-page-title">{pageTitle}</span>
+                  <span className="logo-account-tag">{pageSubtitle}</span>
+                </div>
+              </div>
+            </div>
+
+            {activeView === 'dashboard' && (
+              <div className="month-nav">
+                <button className="nav-btn" onClick={() => navigateMonth(-1)} aria-label="Mês anterior" disabled={showAll}>
+                  <i className="ti ti-chevron-left" aria-hidden="true" />
+                </button>
+                <button className="month-label" onClick={() => !showAll && setMonthPickerOpen(true)} disabled={showAll}>
+                  {showAll ? 'Todos os Meses' : monthLabel}
+                </button>
+                <button className="nav-btn" onClick={() => navigateMonth(1)} aria-label="Próximo mês" disabled={showAll}>
+                  <i className="ti ti-chevron-right" aria-hidden="true" />
+                </button>
               </div>
             )}
-          </div>
 
-          {userDropdownOpen && (
-            <>
-              <div className="user-dropdown-backdrop" onClick={() => setUserDropdownOpen(false)} />
-              <div className="user-dropdown" role="menu">
-                <div className="user-dropdown-info">
-                  <span className="dropdown-username">{activeUser.username}</span>
-                  <span className="dropdown-email">{activeUser.email}</span>
-                  <span className={`user-badge ${(activeUser.profile || '').toLowerCase()}`}>
-                    {activeUser.profile}
-                  </span>
-                </div>
-
-                <div 
-                  className="user-dropdown-opt settings-opt" 
-                  onClick={() => { setSettingsOpen(true); setUserDropdownOpen(false) }}
-                >
-                  <i className="ti ti-settings" aria-hidden="true" />
-                  <span>Configurações</span>
-                </div>
-
-                <div className="dropdown-divider" />
-
-                <div 
-                  className="user-dropdown-opt logout-opt" 
-                  onClick={() => {
-                    setCurrentUser(null)
-                    localStorage.removeItem('fin_current_user_id')
-                    setUserDropdownOpen(false)
-                  }}
-                  style={{ color: '#b83a16' }}
-                >
-                  <i className="ti ti-logout" aria-hidden="true" style={{ color: '#b83a16' }} />
-                  <span>Sair</span>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      <Summary 
-        transactions={enriched} 
-        filteredTransactions={filtered}
-        currentAccount={currentAccount} 
-        totalConstruction={totalConstruction} 
-        activeFilter={filter} 
-      />
-      <CategoryCharts transactions={enriched} currentAccount={currentAccount} />
-
-      <div className="filter-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-          {currentAccount === 'construcao' ? (
-            <>
-              <button className={`filter-btn${filter === 'all' ? ' active' : ''}`} onClick={() => setFilter('all')}>Tudo</button>
-              {Array.from(new Set(enriched.map(t => t.category).filter(Boolean))).map(cat => (
-                <button
-                  key={cat}
-                  className={`filter-btn${filter === cat ? ' active' : ''}`}
-                  onClick={() => setFilter(cat)}
-                >{cat}</button>
-              ))}
-            </>
-          ) : (
-            FILTER_OPTIONS.map(f => (
+            <div className="top-bar-right">
               <button
-                key={f.key}
-                className={`filter-btn${filter === f.key ? ' active' : ''}`}
-                onClick={() => setFilter(f.key)}
-              >{f.label}</button>
-            ))
+                className="theme-toggle-btn"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
+                title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+              >
+                <i className={theme === 'dark' ? 'ti ti-sun' : 'ti ti-moon'} aria-hidden="true" />
+              </button>
+
+              <div
+                className="user-profile-header"
+                onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                role="button"
+                tabIndex={0}
+                aria-label="Menu do usuário"
+                aria-expanded={userDropdownOpen}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setUserDropdownOpen(!userDropdownOpen)
+                  }
+                }}
+              >
+                {activeUser.photo ? (
+                  <img src={activeUser.photo} alt={activeUser.username} className="header-avatar" />
+                ) : (
+                  <div className="header-avatar-placeholder">
+                    {activeUser.username ? activeUser.username.charAt(0) : 'U'}
+                  </div>
+                )}
+              </div>
+
+              {userDropdownOpen && (
+                <>
+                  <div className="user-dropdown-backdrop" onClick={() => setUserDropdownOpen(false)} />
+                  <div className="user-dropdown" role="menu">
+                    <div className="user-dropdown-info">
+                      <span className="dropdown-username">{activeUser.username}</span>
+                      <span className="dropdown-email">{activeUser.email}</span>
+                      <span className={`user-badge ${(activeUser.profile || '').toLowerCase()}`}>
+                        {activeUser.profile}
+                      </span>
+                    </div>
+
+                    <div
+                      className="user-dropdown-opt"
+                      onClick={() => { setActiveView('reports'); setUserDropdownOpen(false) }}
+                    >
+                      <i className="ti ti-file-analytics" aria-hidden="true" />
+                      <span>Relatórios</span>
+                    </div>
+
+                    <div
+                      className="user-dropdown-opt settings-opt"
+                      onClick={() => { setActiveView('settings'); setUserDropdownOpen(false) }}
+                    >
+                      <i className="ti ti-settings" aria-hidden="true" />
+                      <span>Configurações</span>
+                    </div>
+
+                    <div className="dropdown-divider" />
+
+                    <div
+                      className="user-dropdown-opt logout-opt"
+                      onClick={handleLogout}
+                    >
+                      <i className="ti ti-logout" aria-hidden="true" />
+                      <span>Sair</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </header>
+
+          {activeView === 'settings' ? (
+            <SettingsPage activeUser={activeUser} onBack={() => setActiveView('dashboard')} />
+          ) : activeView === 'reports' ? (
+            <ReportsPage
+              activeUser={activeUser}
+              defaultAccount={currentAccount}
+              onBack={() => setActiveView('dashboard')}
+            />
+          ) : activeView === 'receipts' ? (
+            <ReceiptsPage
+              isAdmin={activeUser?.profile === 'Administrador'}
+              onOpenImport={() => setReceiptModalOpen(true)}
+              onBack={() => setActiveView('dashboard')}
+              onPermissionDenied={() => setPermissionDenied(true)}
+            />
+          ) : (
+            <>
+              <Summary
+                transactions={enriched}
+                filteredTransactions={filtered}
+                currentAccount={currentAccount}
+                totalConstruction={totalConstruction}
+                activeFilter={filter}
+                previousBalance={previousBalance}
+                showAll={showAll}
+              />
+              <CategoryCharts transactions={enriched} currentAccount={currentAccount} />
+
+              <div className="filter-row">
+                <div className="filter-pills">
+                  {currentAccount === 'construcao' ? (
+                    <>
+                      <button className={`filter-btn${filter === 'all' ? ' active' : ''}`} onClick={() => setFilter('all')}>Tudo</button>
+                      {Array.from(new Set(enriched.map(t => t.category).filter(Boolean))).map(cat => (
+                        <button
+                          key={cat}
+                          className={`filter-btn${filter === cat ? ' active' : ''}`}
+                          onClick={() => setFilter(cat)}
+                        >{cat}</button>
+                      ))}
+                    </>
+                  ) : (
+                    FILTER_OPTIONS.map(f => (
+                      <button
+                        key={f.key}
+                        className={`filter-btn${filter === f.key ? ' active' : ''}`}
+                        onClick={() => setFilter(f.key)}
+                      >{f.label}</button>
+                    ))
+                  )}
+                </div>
+                <label className="show-all-toggle">
+                  <input
+                    type="checkbox"
+                    checked={showAll}
+                    onChange={e => setShowAll(e.target.checked)}
+                  />
+                  Mostrar Tudo
+                </label>
+              </div>
+
+              <TransactionList
+                transactions={filtered}
+                loading={loading}
+                currentAccount={currentAccount}
+                isAdmin={activeUser?.profile === 'Administrador'}
+                onEdit={t => { setEditing(t); setModalOpen(true) }}
+                onDelete={handleDelete}
+                onMarkPaid={handleMarkPaid}
+              />
+            </>
+          )}
+
+          {modalOpen && (
+            currentAccount === 'construcao' ? (
+              <ConstructionTransactionModal
+                initial={editing}
+                currentMonth={currentMonth}
+                currentYear={currentYear}
+                onSave={handleSave}
+                onClose={() => { setModalOpen(false); setEditing(null) }}
+              />
+            ) : (
+              <TransactionModal
+                initial={editing}
+                currentMonth={currentMonth}
+                currentYear={currentYear}
+                onSave={handleSave}
+                onClose={() => { setModalOpen(false); setEditing(null) }}
+              />
+            )
+          )}
+
+          {receiptModalOpen && (
+            <ImportReceiptModal
+              defaultAccount={currentAccount}
+              onImportBatch={handleImportReceiptBatch}
+              onClose={() => setReceiptModalOpen(false)}
+            />
+          )}
+
+          {monthPickerOpen && (
+            <MonthPicker
+              year={currentYear} month={currentMonth}
+              onSelect={(y, m) => { setCurrentYear(y); setCurrentMonth(m); setMonthPickerOpen(false) }}
+              onClose={() => setMonthPickerOpen(false)}
+            />
+          )}
+
+          {/* Botão de Lançamento Flutuante (foco em Mobile) */}
+          {activeView === 'dashboard' && (
+            <button
+              className="fab-add-btn no-print"
+              onClick={() => { setEditing(null); setModalOpen(true) }}
+              aria-label="Novo lançamento"
+            >
+              <i className="ti ti-plus" aria-hidden="true" />
+            </button>
           )}
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.9rem', color: '#555', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-          <input 
-            type="checkbox" 
-            checked={showAll} 
-            onChange={e => setShowAll(e.target.checked)} 
-            style={{ width: 16, height: 16, accentColor: 'var(--blue)' }}
-          />
-          Mostrar Tudo
-        </label>
-      </div>
-
-      <TransactionList
-        transactions={filtered}
-        loading={loading}
-        currentAccount={currentAccount}
-        onEdit={t => { setEditing(t); setModalOpen(true) }}
-        onDelete={handleDelete}
-        onMarkPaid={handleMarkPaid}
-      />
-
-      {modalOpen && (
-        currentAccount === 'construcao' ? (
-          <ConstructionTransactionModal
-            initial={editing}
-            currentMonth={currentMonth}
-            currentYear={currentYear}
-            onSave={handleSave}
-            onClose={() => { setModalOpen(false); setEditing(null) }}
-          />
-        ) : (
-          <TransactionModal
-            initial={editing}
-            currentMonth={currentMonth}
-            currentYear={currentYear}
-            onSave={handleSave}
-            onClose={() => { setModalOpen(false); setEditing(null) }}
-          />
-        )
-      )}
-
-      {monthPickerOpen && (
-        <MonthPicker
-          year={currentYear} month={currentMonth}
-          onSelect={(y, m) => { setCurrentYear(y); setCurrentMonth(m); setMonthPickerOpen(false) }}
-          onClose={() => setMonthPickerOpen(false)}
-        />
-      )}
-
-      {settingsOpen && (
-        <SettingsModal onClose={() => setSettingsOpen(false)} />
-      )}
-
-      {/* Menu Fixo Inferior */}
-      <div className="bottom-nav">
-        <button 
-          className={`bottom-nav-btn${currentAccount === 'pessoal' ? ' active' : ''}`}
-          onClick={() => setCurrentAccount('pessoal')}
-        >
-          <i className="ti ti-wallet" aria-hidden="true" />
-          <span>Finanças Pessoais</span>
-        </button>
-        <button 
-          className={`bottom-nav-btn${currentAccount === 'construcao' ? ' active' : ''}`}
-          onClick={() => setCurrentAccount('construcao')}
-        >
-          <i className="ti ti-hammer" aria-hidden="true" />
-          <span>Construção</span>
-        </button>
-        <button 
-          className="bottom-nav-btn"
-          onClick={() => setSettingsOpen(true)}
-        >
-          <i className="ti ti-settings" aria-hidden="true" />
-          <span>Configurações</span>
-        </button>
-      </div>
-
-      {/* Botão de Lançamento Flutuante no Mobile */}
-      <button 
-        className="fab-add-btn" 
-        onClick={() => { setEditing(null); setModalOpen(true) }}
-        aria-label="Novo lançamento"
-      >
-        <i className="ti ti-plus" aria-hidden="true" />
-      </button>
+      </main>
     </div>
   )
 }
 
 export default function App() {
   return (
-    <CategoriesProvider>
-      <FinanceApp />
-    </CategoriesProvider>
+    <ThemeProvider>
+      <ConfirmProvider>
+        <CategoriesProvider>
+          <FinanceApp />
+        </CategoriesProvider>
+      </ConfirmProvider>
+    </ThemeProvider>
   )
 }

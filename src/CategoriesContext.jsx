@@ -79,6 +79,8 @@ export function CategoriesProvider({ children }) {
       } else {
         setCategories(snapshot.docs.map(d => ({ id: d.id, ...d.data() })))
       }
+    }, err => {
+      console.error("Erro no listener da coleção 'categories':", err)
     })
     return () => unsub()
   }, [])

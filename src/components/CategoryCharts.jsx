@@ -1,15 +1,15 @@
 import { useCategories } from '../CategoriesContext'
 
 const fmt = (v) => {
-  if (v >= 1000) return 'R$' + (v / 1000).toFixed(1) + 'k'
-  return 'R$' + v.toFixed(0)
+  if (v >= 1000) return 'R$ ' + (v / 1000).toFixed(1) + 'k'
+  return 'R$ ' + v.toFixed(0)
 }
 
 function CategoryBar({ label, value, max, color }) {
   const pct = max > 0 ? Math.round((value / max) * 100) : 0
   return (
     <div className="bar-row">
-      <div className="bar-label">
+      <div className="bar-label" title={label}>
         <span className="cat-dot" style={{ background: color }} />
         {label}
       </div>
@@ -42,12 +42,15 @@ export default function CategoryCharts({ transactions, currentAccount }) {
 
   if (currentAccount === 'construcao') {
     return (
-      <div className="charts-row" style={{ gridTemplateColumns: '1fr' }}>
+      <div className="charts-row single-col">
         <div className="chart-card">
-          <div className="chart-title">Despesas por categoria</div>
+          <div className="chart-title">
+            <i className="ti ti-chart-bar" aria-hidden="true" />
+            Despesas por categoria
+          </div>
           <div className="bar-wrap">
             {despesasCats.length === 0
-              ? <div style={{ color: '#777', fontSize: 13, fontWeight: 500 }}>Sem despesas neste período</div>
+              ? <div className="chart-empty">Sem despesas neste período</div>
               : despesasCats.map(([cat, val]) => (
                 <CategoryBar key={cat} label={cat} value={val} max={maxD}
                   color={getCategoryMeta('despesa', cat).color} />
@@ -62,10 +65,13 @@ export default function CategoryCharts({ transactions, currentAccount }) {
   return (
     <div className="charts-row">
       <div className="chart-card">
-        <div className="chart-title">Despesas por categoria</div>
+        <div className="chart-title">
+          <i className="ti ti-trending-down" aria-hidden="true" />
+          Despesas por categoria
+        </div>
         <div className="bar-wrap">
           {despesasCats.length === 0
-            ? <div style={{ color: '#777', fontSize: 13, fontWeight: 500 }}>Sem despesas neste mês</div>
+            ? <div className="chart-empty">Sem despesas neste mês</div>
             : despesasCats.map(([cat, val]) => (
               <CategoryBar key={cat} label={cat} value={val} max={maxD}
                 color={getCategoryMeta('despesa', cat).color} />
@@ -74,10 +80,13 @@ export default function CategoryCharts({ transactions, currentAccount }) {
         </div>
       </div>
       <div className="chart-card">
-        <div className="chart-title">Receitas por categoria</div>
+        <div className="chart-title">
+          <i className="ti ti-trending-up" aria-hidden="true" />
+          Receitas por categoria
+        </div>
         <div className="bar-wrap">
           {receitasCats.length === 0
-            ? <div style={{ color: '#777', fontSize: 13, fontWeight: 500 }}>Sem receitas neste mês</div>
+            ? <div className="chart-empty">Sem receitas neste mês</div>
             : receitasCats.map(([cat, val]) => (
               <CategoryBar key={cat} label={cat} value={val} max={maxR}
                 color={getCategoryMeta('receita', cat).color} />

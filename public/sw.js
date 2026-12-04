@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fin-app-cache-v1';
+const CACHE_NAME = 'fin-app-cache-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -7,70 +7,52 @@ const ASSETS = [
   'icon-512.png'
 ];
 
-// Instalação do Service Worker - Caching dos arquivos estáticos iniciais
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
   );
   self.skipWaiting();
 });
 
-// Ativação do Service Worker - Limpeza de caches antigos
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    })
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
   );
   self.clients.claim();
 });
 
-// Interceptador de requisições (Fetch) - Estratégia Stale-While-Revalidate
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
 
-  // Evita cachear chamadas de API do Firebase (Firestore/Auth) para não interferir na sincronização nativa
-  if (url.hostname.includes('googleapis.com') || url.hostname.includes('firebase')) {
+  // Never intercept localhost dev server or Firebase API calls
+  if (
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname.includes('googleapis.com') ||
+    url.hostname.includes('firebase')
+  ) {
     return;
   }
 
+  if (e.request.method !== 'GET') return;
+
+  // Network-first strategy so CSS/JS updates are always fresh
   e.respondWith(
-    caches.match(e.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Se houver no cache, retorna imediatamente e atualiza em background
-        fetch(e.request)
-          .then((networkResponse) => {
-            if (networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(e.request, networkResponse));
-            }
-          })
-          .catch((err) => console.log('Erro de rede ao atualizar cache em background:', err));
-        return cachedResponse;
-      }
-      
-      // Busca na rede se não estiver no cache
-      return fetch(e.request).then((networkResponse) => {
-        if (e.request.method === 'GET' && networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(e.request, responseToCache);
-          });
+    fetch(e.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
         }
         return networkResponse;
-      }).catch(() => {
-        // Caso esteja offline e queira navegar para outra rota, serve a index.html
-        if (e.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
-      });
-    })
+      })
+      .catch(() =>
+        caches.match(e.request).then((cached) => {
+          if (cached) return cached;
+          if (e.request.mode === 'navigate') return caches.match('./index.html');
+        })
+      )
   );
 });

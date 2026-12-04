@@ -2,8 +2,11 @@ import { useState, useEffect, useRef } from 'react'
 import { db } from '../firebase'
 import { collection, addDoc, getDocs, query, where, Timestamp } from 'firebase/firestore'
 import ImageCropper from './ImageCropper'
+import FirestorePermissionAlert from './FirestorePermissionAlert'
+import { useTheme } from '../ThemeContext'
 
 export default function LoginScreen({ onLogin }) {
+  const { theme, toggleTheme } = useTheme()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   
@@ -17,6 +20,7 @@ export default function LoginScreen({ onLogin }) {
   const [checkingUsers, setCheckingUsers] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [permissionDenied, setPermissionDenied] = useState(false)
 
   // Verifica se o banco de usuários está vazio
   useEffect(() => {
@@ -27,7 +31,11 @@ export default function LoginScreen({ onLogin }) {
         setUsersCount(snapshot.size)
       } catch (err) {
         console.error("Erro ao verificar usuários:", err)
-        setError("Erro de conexão com o banco de dados.")
+        if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+          setPermissionDenied(true)
+        } else {
+          setError("Erro de conexão com o banco de dados.")
+        }
       } finally {
         setCheckingUsers(false)
       }
@@ -84,7 +92,11 @@ export default function LoginScreen({ onLogin }) {
       }
     } catch (err) {
       console.error(err)
-      setError("Erro ao autenticar. Tente novamente.")
+      if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+        setPermissionDenied(true)
+      } else {
+        setError("Erro ao autenticar. Tente novamente.")
+      }
     } finally {
       setLoading(false)
     }
@@ -113,7 +125,11 @@ export default function LoginScreen({ onLogin }) {
       onLogin({ id: docRef.id, ...newUser })
     } catch (err) {
       console.error(err)
-      setError("Erro ao criar conta de Administrador. Tente novamente.")
+      if (err.code === 'permission-denied' || err.message?.includes('permission')) {
+        setPermissionDenied(true)
+      } else {
+        setError("Erro ao criar conta de Administrador. Tente novamente.")
+      }
     } finally {
       setLoading(false)
     }
@@ -122,9 +138,9 @@ export default function LoginScreen({ onLogin }) {
   if (checkingUsers) {
     return (
       <div className="login-container">
-        <div className="login-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '200px' }}>
-          <i className="ti ti-loader" style={{ fontSize: 32, animation: 'spin 1s linear infinite', color: 'var(--green)' }} />
-          <span style={{ marginTop: 15, fontSize: 14, fontWeight: 600 }}>Carregando sistema...</span>
+        <div className="login-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '200px', gap: 14 }}>
+          <i className="ti ti-loader loading-spinner" aria-hidden="true" />
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-muted)' }}>Carregando sistema...</span>
         </div>
       </div>
     )
@@ -134,9 +150,29 @@ export default function LoginScreen({ onLogin }) {
 
   return (
     <div className="login-container">
+      <div className="login-theme-corner">
+        <button
+          type="button"
+          className="theme-toggle-btn"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
+          title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+        >
+          <i className={theme === 'dark' ? 'ti ti-sun' : 'ti ti-moon'} aria-hidden="true" />
+        </button>
+      </div>
+
+      {permissionDenied && (
+        <div style={{ maxWidth: '540px', width: '100%', marginBottom: '20px' }}>
+          <FirestorePermissionAlert onClose={() => setPermissionDenied(false)} />
+        </div>
+      )}
+
       <div className="login-card">
         <div className="login-logo-header">
-          <i className="ti ti-wallet" aria-hidden="true" />
+          <span className="logo-mark">
+            <i className="ti ti-wallet" aria-hidden="true" />
+          </span>
           <span>Finanças</span>
         </div>
 
