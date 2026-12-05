@@ -159,5 +159,5 @@ function sefazDevProxyPlugin(mode = 'development') {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), sefazDevProxyPlugin(mode)],
-  base: '/Despesas-Familiar/',
+  base: process.env.VERCEL ? '/' : '/Despesas-Familiar/',
 }))
