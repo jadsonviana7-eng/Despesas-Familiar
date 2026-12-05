@@ -3266,3 +3266,104 @@ input:disabled, select:disabled {
 .sum-balance-breakdown .neg {
   color: var(--red-text);
 }
+
+/* ── Mobile Bottom Navigation Bar with Centered Home Button ── */
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .app {
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .fab-add-btn {
+    bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+    right: 18px;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 950;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: end;
+    background: var(--bg-glass);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-top: 1px solid var(--border-default);
+    padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -8px 26px rgba(15, 23, 42, 0.10);
+  }
+
+  .mbn-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 5px 4px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+  }
+  .mbn-btn i {
+    font-size: 20px;
+  }
+  .mbn-btn.active {
+    color: var(--brand-text);
+    background: var(--brand-soft);
+  }
+
+  .mbn-home-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0 4px 2px;
+    margin-top: -22px;
+  }
+
+  .mbn-home-circle {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    border: 3px solid var(--bg-surface);
+    box-shadow: 0 8px 20px -2px var(--brand-glow);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+  }
+  .mbn-home-btn:active .mbn-home-circle {
+    transform: scale(0.93);
+  }
+  .mbn-home-btn.active .mbn-home-circle {
+    box-shadow: 0 0 0 3px var(--brand-soft-border), 0 10px 24px -2px var(--brand-glow);
+  }
+
+  .mbn-home-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-muted);
+  }
+  .mbn-home-btn.active .mbn-home-label {
+    color: var(--brand-text);
+  }
+}

@@ -685,6 +685,62 @@ function FinanceApp() {
               <i className="ti ti-plus" aria-hidden="true" />
             </button>
           )}
+
+          {/* Menu Fixo Inferior (Apenas Mobile) com botão Home centralizado */}
+          <nav className="mobile-bottom-nav no-print" aria-label="Navegação inferior mobile">
+            <button
+              type="button"
+              className={`mbn-btn${activeView === 'dashboard' && currentAccount === 'construcao' ? ' active' : ''}`}
+              aria-current={activeView === 'dashboard' && currentAccount === 'construcao' ? 'page' : undefined}
+              onClick={() => { setCurrentAccount('construcao'); setActiveView('dashboard') }}
+            >
+              <i className="ti ti-hammer" aria-hidden="true" />
+              <span>Obra</span>
+            </button>
+
+            <button
+              type="button"
+              className={`mbn-btn${activeView === 'receipts' ? ' active' : ''}`}
+              aria-current={activeView === 'receipts' ? 'page' : undefined}
+              onClick={() => setActiveView('receipts')}
+            >
+              <i className="ti ti-receipt-2" aria-hidden="true" />
+              <span>Cupons</span>
+            </button>
+
+            <button
+              type="button"
+              className={`mbn-home-btn${activeView === 'dashboard' && currentAccount === 'pessoal' ? ' active' : ''}`}
+              aria-label="Início (Finanças Pessoais)"
+              aria-current={activeView === 'dashboard' && currentAccount === 'pessoal' ? 'page' : undefined}
+              onClick={() => { setCurrentAccount('pessoal'); setActiveView('dashboard') }}
+            >
+              <span className="mbn-home-circle">
+                <i className="ti ti-home" aria-hidden="true" />
+              </span>
+              <span className="mbn-home-label">Home</span>
+            </button>
+
+            <button
+              type="button"
+              className={`mbn-btn${activeView === 'reports' ? ' active' : ''}`}
+              aria-current={activeView === 'reports' ? 'page' : undefined}
+              onClick={() => setActiveView('reports')}
+            >
+              <i className="ti ti-file-analytics" aria-hidden="true" />
+              <span>Relatórios</span>
+            </button>
+
+            <button
+              type="button"
+              className={`mbn-btn${activeView === 'settings' ? ' active' : ''}`}
+              aria-current={activeView === 'settings' ? 'page' : undefined}
+              onClick={() => setActiveView('settings')}
+            >
+              <i className="ti ti-settings" aria-hidden="true" />
+              <span>Config.</span>
+            </button>
+          </nav>
         </div>
       </main>
     </div>
