@@ -463,6 +463,129 @@ export function isOpenFinanceTransaction(tx) {
   return (
     tx.origem === 'open-finance' ||
     tx.origem === 'open-finance-sim' ||
+    tx.origem === 'gmail-fatura' ||
+    tx.origem === 'fatura-ia' ||
     String(tx.receiptId || '').startsWith('of_bill_')
   )
+}
+
+export async function parseUploadedBillFile(file) {
+  if (!file) throw new Error('Selecione um arquivo PDF ou imagem da fatura.')
+
+  const fileBase64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Falha ao ler arquivo selecionado.'))
+    reader.readAsDataURL(file)
+  })
+
+  const base = getOpenFinanceApiBase()
+  let localGeminiKey = ''
+  try {
+    localGeminiKey = (localStorage.getItem('fin_gemini_api_key') || '').trim()
+  } catch {
+    localGeminiKey = ''
+  }
+
+  const res = await fetch(`${base}/api/gmail-fatura`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'parse-upload',
+      fileName: file.name,
+      mimeType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+      fileBase64,
+      ...(localGeminiKey ? { apiKey: localGeminiKey } : {}),
+    }),
+  })
+
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new Error(data?.error || `Erro HTTP ${res.status} ao ler fatura.`)
+  }
+  return data?.parsed
+}
+
+export function generateGmailAppsScript({ endpointUrl, secret = '' } = {}) {
+  const safeUrl = String(endpointUrl || 'https://despesas-familiar.vercel.app/api/gmail-fatura').trim()
+  const safeSecret = String(secret || '').trim()
+
+  return `// Automação Gratuita de Faturas — Finanças Familiar
+// Lê e-mails de fatura fechada (BB, Nubank, Mercado Pago, Inter) e envia ao seu app.
+
+const APP_ENDPOINT = '${safeUrl}';
+const SYNC_SECRET = '${safeSecret}';
+const LABEL_IMPORTADO = 'FinanceApp/Importado';
+
+function verificarFaturasNoGmail() {
+  const label = getOrCreateLabel_(LABEL_IMPORTADO);
+
+  // Busca e-mails dos últimos 20 dias dos seus 4 bancos com palavra "fatura" ainda não importados
+  const query = [
+    'newer_than:20d',
+    '-label:"' + LABEL_IMPORTADO + '"',
+    '(fatura OR vencimento OR "fatura fechou" OR "fatura fechada")',
+    '(nubank OR "banco do brasil" OR bb.com.br OR ourocard OR "mercado pago" OR mercadopago OR "banco inter" OR inter.co)'
+  ].join(' ');
+
+  const threads = GmailApp.search(query, 0, 20);
+  Logger.log('Threads encontradas: ' + threads.length);
+
+  for (let i = 0; i < threads.length; i++) {
+    const thread = threads[i];
+    const messages = thread.getMessages();
+    let threadProcessada = false;
+
+    for (let j = 0; j < messages.length; j++) {
+      const msg = messages[j];
+      const payload = {
+        action: 'ingest-email',
+        secret: SYNC_SECRET,
+        messageId: msg.getId(),
+        subject: msg.getSubject() || '',
+        from: msg.getFrom() || '',
+        date: msg.getDate().toISOString(),
+        bodyText: (msg.getPlainBody() || '').slice(0, 12000),
+        pdfBase64: extrairPrimeiroPdfBase64_(msg)
+      };
+
+      const res = UrlFetchApp.fetch(APP_ENDPOINT, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(payload),
+        muteHttpExceptions: true
+      });
+
+      const code = res.getResponseCode();
+      const body = res.getContentText();
+      Logger.log('Msg ' + msg.getId() + ' -> HTTP ' + code + ': ' + body);
+
+      if (code >= 200 && code < 300) {
+        threadProcessada = true;
+      }
+    }
+
+    if (threadProcessada) {
+      thread.addLabel(label);
+    }
+  }
+}
+
+function extrairPrimeiroPdfBase64_(msg) {
+  const anexos = msg.getAttachments({ includeInlineImages: false });
+  for (let k = 0; k < anexos.length; k++) {
+    const att = anexos[k];
+    const ct = String(att.getContentType() || '').toLowerCase();
+    const nome = String(att.getName() || '').toLowerCase();
+    if ((ct.indexOf('pdf') !== -1 || nome.endsWith('.pdf')) && att.getSize() < 4 * 1024 * 1024) {
+      return Utilities.base64Encode(att.getBytes());
+    }
+  }
+  return '';
+}
+
+function getOrCreateLabel_(name) {
+  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+}
+`
 }

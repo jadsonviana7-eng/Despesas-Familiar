@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { db } from '../firebase'
 import {
   collection,
@@ -28,6 +28,9 @@ import {
   getBillDedupId,
   getOpenFinanceApiBase,
   setOpenFinanceApiBase,
+  parseUploadedBillFile,
+  generateGmailAppsScript,
+  savePaymentCode,
 } from '../utils/openFinance'
 import './OpenFinancePage.css'
 
@@ -61,6 +64,11 @@ export default function OpenFinancePage({
   const [busyId, setBusyId] = useState('')
   const [connecting, setConnecting] = useState(false)
   const [showConfig, setShowConfig] = useState(false)
+  const [showGmailSetup, setShowGmailSetup] = useState(true)
+  const [gmailSecretInput, setGmailSecretInput] = useState('')
+  const [scriptCopied, setScriptCopied] = useState(false)
+  const [uploadingBill, setUploadingBill] = useState(false)
+  const fileInputRef = useRef(null)
   const [apiBaseInput, setApiBaseInput] = useState(() => getOpenFinanceApiBase())
   const [feedback, setFeedback] = useState(null) // { type: 'success' | 'error' | 'info', text }
 
@@ -110,6 +118,8 @@ export default function OpenFinancePage({
             (t) =>
               t.origem === 'open-finance' ||
               t.origem === 'open-finance-sim' ||
+              t.origem === 'gmail-fatura' ||
+              t.origem === 'fatura-ia' ||
               String(t.receiptId || '').startsWith('of_bill_')
           )
           .sort((a, b) => {
@@ -386,6 +396,82 @@ export default function OpenFinancePage({
     setFeedback({ type: 'success', text: 'URL do backend atualizada e testada.' })
   }
 
+  const gmailEndpointUrl = useMemo(() => {
+    const custom = getOpenFinanceApiBase()
+    if (custom) return `${custom}/api/gmail-fatura`
+    if (typeof window !== 'undefined' && window.location.hostname.includes('vercel.app')) {
+      return `${window.location.origin}/api/gmail-fatura`
+    }
+    return 'https://despesas-familiar.vercel.app/api/gmail-fatura'
+  }, [apiBaseInput])
+
+  const gmailScriptCode = useMemo(
+    () => generateGmailAppsScript({ endpointUrl: gmailEndpointUrl, secret: gmailSecretInput }),
+    [gmailEndpointUrl, gmailSecretInput]
+  )
+
+  const handleCopyGmailScript = async () => {
+    try {
+      await navigator.clipboard.writeText(gmailScriptCode)
+      setScriptCopied(true)
+      setTimeout(() => setScriptCopied(false), 2500)
+    } catch {
+      setFeedback({ type: 'error', text: 'Não foi possível copiar automaticamente. Selecione o código abaixo e copie.' })
+    }
+  }
+
+  const handleUploadBillFile = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setFeedback(null)
+    setUploadingBill(true)
+    try {
+      const parsed = await parseUploadedBillFile(file)
+      if (!parsed || !parsed.totalAmount || parsed.totalAmount <= 0) {
+        throw new Error('A IA não encontrou o valor total da fatura neste arquivo. Tente outro PDF ou print mais nítido.')
+      }
+
+      const billId = `upload_${parsed.bankKey}_${parsed.dueDate || Date.now()}_${Math.round(parsed.totalAmount * 100)}`
+      const dedupId = getBillDedupId(billId)
+      const alreadyExists = syncedTransactions.some((t) => t.receiptId === dedupId)
+      if (alreadyExists) {
+        setFeedback({ type: 'info', text: `Esta fatura de ${parsed.bankName} (R$ ${fmtVal(parsed.totalAmount)}) já está lançada.` })
+        return
+      }
+
+      const txPayload = buildTransactionFromBill(
+        {
+          id: billId,
+          accountName: parsed.bankName,
+          cardNumber: parsed.cardLast4 ? `•••• ${parsed.cardLast4}` : '',
+          dueDate: parsed.dueDate ? `${parsed.dueDate}T12:00:00` : new Date().toISOString(),
+          closeDate: parsed.closeDate || '',
+          totalAmount: parsed.totalAmount,
+        },
+        { bankName: parsed.bankName, isSimulated: false },
+        { createdBy: activeUser?.username || 'Importação IA', category: 'Cartão de Crédito' }
+      )
+      txPayload.origem = 'fatura-ia'
+      if (parsed.paymentCode && parsed.paymentCode.length <= 100) {
+        txPayload.chaveAcesso = parsed.paymentCode
+      }
+      if (parsed.paymentCode) {
+        savePaymentCode(dedupId, parsed.paymentCode)
+      }
+
+      await addDoc(collection(db, 'transactions'), txPayload)
+      setFeedback({
+        type: 'success',
+        text: `Fatura ${parsed.bankName} (R$ ${fmtVal(parsed.totalAmount)}) lida pela IA e registrada automaticamente!`,
+      })
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Erro ao importar fatura.' })
+    } finally {
+      setUploadingBill(false)
+    }
+  }
+
   const connectionByBankKey = useMemo(() => {
     const map = {}
     for (const c of connections) {
@@ -432,17 +518,30 @@ export default function OpenFinancePage({
         </div>
 
         <div className="of-hero-actions">
-          {serverStatus.configured && (
-            <button
-              type="button"
-              className="of-btn-primary"
-              onClick={() => handleConnectPluggy()}
-              disabled={connecting}
-            >
-              <i className={connecting ? 'ti ti-loader loading-spinner' : 'ti ti-building-bank'} aria-hidden="true" />
-              {connecting ? 'Abrindo Pluggy...' : 'Conectar Banco (Pluggy)'}
-            </button>
-          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,image/*"
+            style={{ display: 'none' }}
+            onChange={handleUploadBillFile}
+          />
+          <button
+            type="button"
+            className="of-btn-primary"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadingBill}
+          >
+            <i className={uploadingBill ? 'ti ti-loader loading-spinner' : 'ti ti-file-upload'} aria-hidden="true" />
+            {uploadingBill ? 'Lendo fatura com IA...' : 'Importar Fatura (PDF / Foto)'}
+          </button>
+          <button
+            type="button"
+            className="of-btn-secondary"
+            onClick={() => setShowGmailSetup((v) => !v)}
+          >
+            <i className="ti ti-mail-bolt" aria-hidden="true" />
+            {showGmailSetup ? 'Ocultar Gmail Auto' : 'Automação Gmail (Grátis)'}
+          </button>
           {connections.length > 0 && (
             <button
               type="button"
@@ -460,7 +559,7 @@ export default function OpenFinancePage({
             onClick={() => setShowConfig((v) => !v)}
           >
             <i className="ti ti-key" aria-hidden="true" />
-            {showConfig ? 'Ocultar Config.' : 'Configurar Pluggy'}
+            {showConfig ? 'Ocultar Pluggy' : 'Config. Pluggy'}
           </button>
           {onBack && (
             <button type="button" className="of-btn-ghost" onClick={onBack}>
@@ -488,6 +587,67 @@ export default function OpenFinancePage({
           <button type="button" className="of-feedback-close" onClick={() => setFeedback(null)} aria-label="Fechar aviso">
             <i className="ti ti-x" aria-hidden="true" />
           </button>
+        </div>
+      )}
+
+      {/* Painel Automação Gmail (100% Gratuito e Permanente) */}
+      {showGmailSetup && (
+        <div className="of-gmail-card">
+          <div className="of-config-head">
+            <h3>
+              <i className="ti ti-mail-bolt" aria-hidden="true" /> Automação via Gmail — 100% Gratuita para Sempre
+            </h3>
+            <span className="of-status-dot ok">Sem CNPJ · Sem mensalidade</span>
+          </div>
+
+          <p className="of-gmail-desc">
+            Lê automaticamente os e-mails de <strong>fatura fechada</strong> do <strong>Banco do Brasil, Nubank, Mercado Pago e Inter</strong> no seu Gmail, extrai valor, vencimento e código PIX/boleto com IA e lança direto nas suas despesas sem duplicar.
+          </p>
+
+          <ol className="of-config-steps">
+            <li>
+              Acesse{' '}
+              <a href="https://script.google.com/home/start" target="_blank" rel="noopener noreferrer">
+                script.google.com
+              </a>{' '}
+              com a conta Gmail onde você recebe suas faturas e clique em <strong>Novo projeto</strong>.
+            </li>
+            <li>
+              Apague o código de exemplo, clique em <strong>Copiar Script</strong> abaixo e cole tudo lá. Salve (<code>Ctrl + S</code>).
+            </li>
+            <li>
+              Clique em <strong>Executar</strong> uma vez (autorize acesso ao seu próprio Gmail). Depois vá no ícone de <strong>Relógio (Acionadores)</strong> → <strong>Adicionar acionador</strong> → função <code>verificarFaturasNoGmail</code> → <strong>Baseado no tempo → A cada hora</strong>. Pronto!
+            </li>
+          </ol>
+
+          <div className="of-gmail-toolbar">
+            <input
+              type="text"
+              className="of-gmail-secret-input"
+              value={gmailSecretInput}
+              onChange={(e) => setGmailSecretInput(e.target.value)}
+              placeholder="GMAIL_SYNC_SECRET (opcional — só se definiu na Vercel)"
+            />
+            <button type="button" className="of-btn-primary" onClick={handleCopyGmailScript}>
+              <i className={scriptCopied ? 'ti ti-check' : 'ti ti-copy'} aria-hidden="true" />
+              {scriptCopied ? 'Script Copiado!' : 'Copiar Script do Gmail'}
+            </button>
+            <a
+              href="https://script.google.com/home/start"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="of-btn-secondary"
+              style={{ textDecoration: 'none' }}
+            >
+              <i className="ti ti-external-link" aria-hidden="true" />
+              Abrir Google Apps Script
+            </a>
+          </div>
+
+          <details className="of-script-preview">
+            <summary>Ver código do Google Apps Script</summary>
+            <pre>{gmailScriptCode}</pre>
+          </details>
         </div>
       )}
 
@@ -723,6 +883,12 @@ export default function OpenFinancePage({
                     <div className="of-bill-meta">
                       <div className="of-bill-title-line">
                         <strong>{tx.description}</strong>
+                        {tx.origem === 'gmail-fatura' && (
+                          <span className="of-source-tag gmail">Gmail Auto</span>
+                        )}
+                        {tx.origem === 'fatura-ia' && (
+                          <span className="of-source-tag pdf">PDF / Foto</span>
+                        )}
                         {tx.origem === 'open-finance-sim' && (
                           <span className="of-sim-tag">Simulação</span>
                         )}
