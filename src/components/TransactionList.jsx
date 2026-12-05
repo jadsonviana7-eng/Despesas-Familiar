@@ -1,5 +1,6 @@
 import { useCategories } from '../CategoriesContext'
 import { normalizarQuantidade } from '../utils/nfceUtils'
+import { isOpenFinanceTransaction } from '../utils/openFinance'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import Papa from 'papaparse'
@@ -31,7 +32,7 @@ function StatusBadge({ status }) {
   )
 }
 
-export default function TransactionList({ transactions, loading, onEdit, onDelete, onMarkPaid, currentAccount, isAdmin = true }) {
+export default function TransactionList({ transactions, loading, onEdit, onDelete, onMarkPaid, onPayBill, currentAccount, isAdmin = true }) {
   const { getCategoryMeta } = useCategories()
 
   const exportCSV = () => {
@@ -252,9 +253,19 @@ export default function TransactionList({ transactions, loading, onEdit, onDelet
 
             <div className="actions">
               {effStatus !== 'pago' && (
-                <button className="act-btn success" title="Marcar como pago" onClick={() => onMarkPaid(t)}>
-                  <i className="ti ti-check" aria-hidden="true" />
-                </button>
+                isOpenFinanceTransaction(t) && onPayBill ? (
+                  <button
+                    className="act-btn success"
+                    title="Pagar fatura (Open Finance / Banco)"
+                    onClick={() => onPayBill(t)}
+                  >
+                    <i className="ti ti-credit-card-pay" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button className="act-btn success" title="Marcar como pago" onClick={() => onMarkPaid(t)}>
+                    <i className="ti ti-check" aria-hidden="true" />
+                  </button>
+                )
               )}
               <button className="act-btn" title="Editar" onClick={() => onEdit(t)}>
                 <i className="ti ti-edit" aria-hidden="true" />

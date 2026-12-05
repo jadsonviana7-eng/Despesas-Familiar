@@ -10,6 +10,7 @@ export default function Sidebar({
   onToggleCollapse,
   onCloseMobile,
   onSelectAccount,
+  onOpenBanks,
   onOpenReceipts,
   onOpenImportReceipt,
   onOpenReports,
@@ -141,6 +142,19 @@ export default function Sidebar({
                 <i className="ti ti-hammer" aria-hidden="true" />
               </span>
               <span className="sidebar-item-label">Construção</span>
+            </button>
+
+            <button
+              type="button"
+              className={`sidebar-nav-item${activeView === 'banks' ? ' active' : ''}`}
+              aria-current={activeView === 'banks' ? 'page' : undefined}
+              onClick={() => handleNavClick(onOpenBanks)}
+              title="Bancos & Faturas (Open Finance)"
+            >
+              <span className="sidebar-nav-icon">
+                <i className="ti ti-building-bank" aria-hidden="true" />
+              </span>
+              <span className="sidebar-item-label">Bancos & Faturas</span>
             </button>
           </div>
 

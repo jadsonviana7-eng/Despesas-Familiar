@@ -161,6 +161,7 @@
   background: var(--brand-soft);
   color: var(--brand-text);
   border: 1px solid var(--brand-soft-border);
+  white-space: nowrap;
 }
 .receipt-meta-pill.subtle {
   background: var(--bg-surface-muted);
@@ -311,10 +312,103 @@
 .comp-metric strong.red { color: var(--red-text); }
 
 @media (max-width: 720px) {
+  .receipts-toolbar {
+    padding: 0.75rem;
+    gap: 10px;
+  }
+
+  .receipts-subtabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+    gap: 6px;
+  }
+
+  .receipts-subtab {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 4px;
+    padding: 8px 4px;
+    font-size: 11px;
+    line-height: 1.2;
+    border-radius: var(--radius-sm);
+  }
+  .receipts-subtab i {
+    font-size: 18px;
+  }
+
+  .receipts-search-wrap,
   .receipts-search-box {
     width: 100%;
     min-width: 0;
   }
+
+  /* Receipt history card stacked cleanly on mobile */
+  .receipt-history-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 0.9rem 1rem;
+  }
+
+  .receipt-history-main {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  .receipt-store-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+    border-radius: 10px;
+  }
+
+  .receipt-store-name {
+    font-size: 14px;
+    line-height: 1.25;
+  }
+
+  .receipt-history-sub {
+    font-size: 11.5px;
+    line-height: 1.45;
+    word-break: break-word;
+  }
+
+  .receipt-history-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .receipt-history-val {
+    align-items: flex-start;
+  }
+
+  .receipt-history-val strong {
+    font-size: 16.5px;
+  }
+
+  .receipt-history-items {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .receipt-mini-table {
+    font-size: 11.5px;
+  }
+  .receipt-mini-table th,
+  .receipt-mini-table td {
+    padding: 6px 6px;
+  }
+
+  .comparator-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 0.9rem 1rem;
+  }
+
   .comparator-metrics {
     width: 100%;
     justify-content: space-between;
@@ -533,5 +627,109 @@
   }
   .compare-vs-badge {
     margin: 0 auto;
+  }
+}
+
+/* ── Responsive Desktop Table vs Mobile Product Cards ── */
+.receipt-mobile-cards {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .receipt-desktop-table {
+    display: none;
+  }
+
+  .receipt-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .rm-item-card {
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .rm-item-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .rm-item-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.3;
+    flex: 1;
+    min-width: 0;
+    word-break: break-word;
+  }
+
+  .rm-item-total {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .rm-item-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .rm-item-calc {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rm-item-strike {
+    text-decoration: line-through;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  .rm-item-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .rm-compare-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-default);
+  }
+  .rm-compare-grid > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rm-compare-grid span {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .rm-compare-grid strong {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
   }
 }

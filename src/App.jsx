@@ -18,8 +18,12 @@ import SettingsPage from './components/SettingsPage'
 import ReportsPage from './components/ReportsPage'
 import ReceiptsPage from './components/ReceiptsPage'
 import ImportReceiptModal from './components/ImportReceiptModal'
+import DueBillsAlertModal from './components/DueBillsAlertModal'
+import OpenFinancePage from './components/OpenFinancePage'
+import PayBillModal from './components/PayBillModal'
 import Sidebar from './components/Sidebar'
 import FirestorePermissionAlert from './components/FirestorePermissionAlert'
+import { checkOpenFinanceStatus } from './utils/openFinance'
 import './App.css'
 
 const FILTER_OPTIONS = [
@@ -41,8 +45,10 @@ function FinanceApp() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
-  const [activeView, setActiveView] = useState('dashboard') // 'dashboard' | 'receipts' | 'reports' | 'settings'
+  const [activeView, setActiveView] = useState('dashboard') // 'dashboard' | 'banks' | 'receipts' | 'reports' | 'settings'
   const [receiptModalOpen, setReceiptModalOpen] = useState(false)
+  const [payBillTarget, setPayBillTarget] = useState(null)
+  const [ofPaymentsEnabled, setOfPaymentsEnabled] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem('fin_sidebar_collapsed') === 'true' } catch { return false }
   })
@@ -50,6 +56,9 @@ function FinanceApp() {
   const [showAll, setShowAll] = useState(false)
   const [totalConstruction, setTotalConstruction] = useState(0)
   const [previousBalance, setPreviousBalance] = useState(0)
+  const [dueTodayBills, setDueTodayBills] = useState([])
+  const [dueTomorrowBills, setDueTomorrowBills] = useState([])
+  const [dueAlertOpen, setDueAlertOpen] = useState(false)
 
   const { currentAccount, setCurrentAccount } = useCategories()
   const { theme, toggleTheme } = useTheme()
@@ -59,6 +68,13 @@ function FinanceApp() {
   const [userDropdownOpen, setUserDropdownOpen] = useState(false)
   const [userAuthLoading, setUserAuthLoading] = useState(true)
   const [permissionDenied, setPermissionDenied] = useState(false)
+
+  // Verifica se Iniciação de Pagamentos Open Finance (Pluggy ITP) está habilitada no backend
+  useEffect(() => {
+    checkOpenFinanceStatus().then((st) => {
+      setOfPaymentsEnabled(Boolean(st?.paymentsEnabled))
+    }).catch(() => {})
+  }, [])
 
   // Escuta usuários em tempo real
   useEffect(() => {
@@ -115,6 +131,57 @@ function FinanceApp() {
       profile: 'Administrador',
       photo: ''
     }
+  }, [currentUser])
+
+  // Escuta contas pendentes vencendo HOJE ou AMANHÃ (em 1 dia) para o popup de alerta
+  useEffect(() => {
+    if (!currentUser) return
+    const now = new Date()
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+    const endToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+    const endTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59, 59, 999)
+
+    const q = query(
+      collection(db, 'transactions'),
+      where('dueDate', '>=', Timestamp.fromDate(startToday)),
+      where('dueDate', '<=', Timestamp.fromDate(endTomorrow)),
+      orderBy('dueDate', 'asc')
+    )
+
+    const unsub = onSnapshot(q, (snapshot) => {
+      const todayList = []
+      const tomorrowList = []
+
+      snapshot.docs.forEach(d => {
+        const data = { id: d.id, ...d.data() }
+        if (data.type !== 'despesa' || data.status === 'pago') return
+        const due = data.dueDate?.toDate ? data.dueDate.toDate() : new Date(data.dueDate)
+        if (due <= endToday) {
+          todayList.push(data)
+        } else {
+          tomorrowList.push(data)
+        }
+      })
+
+      setDueTodayBills(todayList)
+      setDueTomorrowBills(tomorrowList)
+
+      if (todayList.length + tomorrowList.length > 0) {
+        const todayKey = `fin_due_alert_seen_${now.toISOString().slice(0, 10)}`
+        try {
+          if (!sessionStorage.getItem(todayKey)) {
+            setDueAlertOpen(true)
+            sessionStorage.setItem(todayKey, '1')
+          }
+        } catch {
+          setDueAlertOpen(true)
+        }
+      }
+    }, (err) => {
+      console.error('Erro ao monitorar contas a vencer:', err)
+    })
+
+    return () => unsub()
   }, [currentUser])
 
   // Calcula o saldo acumulado de todos os meses anteriores ao mês selecionado (conta Pessoal)
@@ -399,9 +466,11 @@ function FinanceApp() {
       ? 'Relatórios'
       : activeView === 'receipts'
         ? 'Cupons & Comparador'
-        : currentAccount === 'construcao'
-          ? 'Construção'
-          : 'Finanças Pessoais'
+        : activeView === 'banks'
+          ? 'Bancos & Faturas'
+          : currentAccount === 'construcao'
+            ? 'Construção'
+            : 'Finanças Pessoais'
 
   const pageSubtitle = activeView === 'settings'
     ? 'Preferências do sistema'
@@ -409,7 +478,9 @@ function FinanceApp() {
       ? 'Impressão & Exportação PDF'
       : activeView === 'receipts'
         ? 'Compras item a item & preços'
-        : 'Painel financeiro'
+        : activeView === 'banks'
+          ? 'Open Finance Brasil'
+          : 'Painel financeiro'
 
   return (
     <div className={`app-shell${sidebarCollapsed ? ' sidebar-is-collapsed' : ''}`}>
@@ -423,6 +494,7 @@ function FinanceApp() {
         onToggleCollapse={toggleSidebarCollapsed}
         onCloseMobile={() => setMobileNavOpen(false)}
         onSelectAccount={(acc) => { setCurrentAccount(acc); setActiveView('dashboard') }}
+        onOpenBanks={() => setActiveView('banks')}
         onOpenReceipts={() => setActiveView('receipts')}
         onOpenImportReceipt={() => setReceiptModalOpen(true)}
         onOpenReports={() => setActiveView('reports')}
@@ -443,17 +515,6 @@ function FinanceApp() {
           )}
           <header className="top-bar no-print">
             <div className="top-bar-left">
-              <button
-                type="button"
-                className="mobile-menu-btn"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label="Abrir menu de navegação"
-                aria-expanded={mobileNavOpen}
-                aria-controls="app-sidebar"
-              >
-                <i className="ti ti-menu-2" aria-hidden="true" />
-              </button>
-
               <div className="logo">
                 <span className="logo-mark mobile-only-logo">
                   <i
@@ -462,9 +523,11 @@ function FinanceApp() {
                         ? 'ti ti-settings'
                         : activeView === 'reports'
                           ? 'ti ti-file-analytics'
-                          : currentAccount === 'construcao'
-                            ? 'ti ti-hammer'
-                            : 'ti ti-wallet'
+                          : activeView === 'banks'
+                            ? 'ti ti-building-bank'
+                            : currentAccount === 'construcao'
+                              ? 'ti ti-hammer'
+                              : 'ti ti-wallet'
                     }
                     aria-hidden="true"
                   />
@@ -491,6 +554,34 @@ function FinanceApp() {
             )}
 
             <div className="top-bar-right">
+              <button
+                type="button"
+                className={`alert-bell-btn${
+                  dueTodayBills.length > 0
+                    ? ' has-urgent'
+                    : dueTomorrowBills.length > 0
+                      ? ' has-warning'
+                      : ''
+                }`}
+                onClick={() => setDueAlertOpen(true)}
+                aria-label="Alertas de contas a vencer"
+                title={
+                  dueTodayBills.length + dueTomorrowBills.length > 0
+                    ? `${dueTodayBills.length} vencendo hoje · ${dueTomorrowBills.length} amanhã`
+                    : 'Nenhuma conta vencendo hoje ou amanhã'
+                }
+              >
+                <i
+                  className={dueTodayBills.length + dueTomorrowBills.length > 0 ? 'ti ti-bell-ringing' : 'ti ti-bell'}
+                  aria-hidden="true"
+                />
+                {dueTodayBills.length + dueTomorrowBills.length > 0 && (
+                  <span className="alert-bell-badge">
+                    {dueTodayBills.length + dueTomorrowBills.length}
+                  </span>
+                )}
+              </button>
+
               <button
                 className="theme-toggle-btn"
                 onClick={toggleTheme}
@@ -533,6 +624,14 @@ function FinanceApp() {
                       <span className={`user-badge ${(activeUser.profile || '').toLowerCase()}`}>
                         {activeUser.profile}
                       </span>
+                    </div>
+
+                    <div
+                      className="user-dropdown-opt"
+                      onClick={() => { setActiveView('banks'); setUserDropdownOpen(false) }}
+                    >
+                      <i className="ti ti-building-bank" aria-hidden="true" />
+                      <span>Bancos & Faturas</span>
                     </div>
 
                     <div
@@ -580,6 +679,12 @@ function FinanceApp() {
               onOpenImport={() => setReceiptModalOpen(true)}
               onBack={() => setActiveView('dashboard')}
               onPermissionDenied={() => setPermissionDenied(true)}
+            />
+          ) : activeView === 'banks' ? (
+            <OpenFinancePage
+              activeUser={activeUser}
+              onOpenPayBill={(t) => setPayBillTarget(t)}
+              onBack={() => setActiveView('dashboard')}
             />
           ) : (
             <>
@@ -635,6 +740,7 @@ function FinanceApp() {
                 onEdit={t => { setEditing(t); setModalOpen(true) }}
                 onDelete={handleDelete}
                 onMarkPaid={handleMarkPaid}
+                onPayBill={t => setPayBillTarget(t)}
               />
             </>
           )}
@@ -667,6 +773,30 @@ function FinanceApp() {
             />
           )}
 
+          {payBillTarget && (
+            <PayBillModal
+              transaction={payBillTarget}
+              paymentsEnabled={ofPaymentsEnabled}
+              onConfirmPaid={handleMarkPaid}
+              onClose={() => setPayBillTarget(null)}
+            />
+          )}
+
+          {dueAlertOpen && (
+            <DueBillsAlertModal
+              dueToday={dueTodayBills}
+              dueTomorrow={dueTomorrowBills}
+              onMarkPaid={handleMarkPaid}
+              onViewPending={() => {
+                setCurrentAccount('pessoal')
+                setActiveView('dashboard')
+                setFilter('pendente')
+                setDueAlertOpen(false)
+              }}
+              onClose={() => setDueAlertOpen(false)}
+            />
+          )}
+
           {monthPickerOpen && (
             <MonthPicker
               year={currentYear} month={currentMonth}
@@ -690,12 +820,14 @@ function FinanceApp() {
           <nav className="mobile-bottom-nav no-print" aria-label="Navegação inferior mobile">
             <button
               type="button"
-              className={`mbn-btn${activeView === 'dashboard' && currentAccount === 'construcao' ? ' active' : ''}`}
-              aria-current={activeView === 'dashboard' && currentAccount === 'construcao' ? 'page' : undefined}
-              onClick={() => { setCurrentAccount('construcao'); setActiveView('dashboard') }}
+              className={`mbn-btn${mobileNavOpen ? ' active' : ''}`}
+              aria-label="Abrir menu de navegação"
+              aria-expanded={mobileNavOpen}
+              aria-controls="app-sidebar"
+              onClick={() => setMobileNavOpen(true)}
             >
-              <i className="ti ti-hammer" aria-hidden="true" />
-              <span>Obra</span>
+              <i className="ti ti-menu-2" aria-hidden="true" />
+              <span>Menu</span>
             </button>
 
             <button

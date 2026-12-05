@@ -11,9 +11,9 @@ rules_version = '2';
 // Because `request.auth` is unavailable, these prototype rules enforce
 // default-deny on all other collections, strict schema/type/enum/size
 // validation on `create` and `update`, and immutable-field protection on
-// `update`, while permitting client `read` and `delete` on the 3 app
-// collections so existing features (including transaction/receipt deletion)
-// work as expected.
+// `update`, while permitting client `read` and `delete` on the 4 app
+// collections so existing features (including transaction/receipt deletion
+// and Open Finance bank connection management) work as expected.
 //
 // RECOMMENDATION FOR PRODUCTION:
 // Migrate authentication to Firebase Auth with custom claims for roles
@@ -76,6 +76,20 @@ rules_version = '2';
 //   - photo: string (optional, base64 data URL or empty, max 500000 chars)
 //   - createdAt: timestamp (required on create, immutable on update)
 //   - updatedAt: timestamp (optional)
+//
+// Collection: bank_connections
+// Document ID: `pluggy_{itemId}` or `sim_item_{bankKey}`
+// Fields:
+//   - itemId: string (required, 1..120 chars, immutable on update)
+//   - bankKey: string (required, 1..40 chars)
+//   - bankName: string (required, 1..120 chars)
+//   - color: string (optional, 3..30 chars)
+//   - isSimulated: bool (required)
+//   - status: string (required, 1..40 chars)
+//   - lastUpdatedAt: string (optional, 0..60 chars)
+//   - card: map (max 30 keys) | null (optional)
+//   - billsCount: int (optional, 0..1000)
+//   - updatedAt: timestamp (required)
 // ===============================================================
 
 service cloud.firestore {
@@ -228,6 +242,26 @@ service cloud.firestore {
         (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
+    function isValidBankConnection(data) {
+      return hasOnlyAllowedFields([
+          'itemId', 'bankKey', 'bankName', 'color', 'isSimulated',
+          'status', 'lastUpdatedAt', 'card', 'billsCount', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'itemId', 'bankKey', 'bankName', 'isSimulated', 'status', 'updatedAt'
+        ]) &&
+        isValidString(data.itemId, 1, 120) &&
+        isValidString(data.bankKey, 1, 40) &&
+        isValidString(data.bankName, 1, 120) &&
+        isValidOptionalString(data, 'color', 3, 30) &&
+        data.isSimulated is bool &&
+        isValidString(data.status, 1, 40) &&
+        isValidOptionalString(data, 'lastUpdatedAt', 0, 60) &&
+        (!('card' in data) || data.card == null || (data.card is map && data.card.size() <= 30)) &&
+        isValidOptionalIntRange(data, 'billsCount', 0, 1000) &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -259,6 +293,15 @@ service cloud.firestore {
       allow update: if isValidUser(request.resource.data) &&
         (!('createdAt' in resource.data) ||
           request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if true;
+    }
+
+    // Bank Connections (Open Finance / Pluggy & local simulation connections)
+    match /bank_connections/{connectionId} {
+      allow read: if true;
+      allow create: if isValidBankConnection(request.resource.data);
+      allow update: if isValidBankConnection(request.resource.data) &&
+        areImmutableFieldsUnchanged(['itemId']);
       allow delete: if true;
     }
 

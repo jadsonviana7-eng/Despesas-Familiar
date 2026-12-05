@@ -645,42 +645,79 @@ export default function ReceiptsPage({ isAdmin, onOpenImport, onBack, onPermissi
                           {itens.length === 0 ? (
                             <p className="receipt-no-items">Cupom consolidado sem itens detalhados.</p>
                           ) : (
-                            <table className="receipt-mini-table">
-                              <thead>
-                                <tr>
-                                  <th>Produto</th>
-                                  <th>Categoria</th>
-                                  <th className="num">Qtd.</th>
-                                  <th className="num">Unit. Tabela</th>
-                                  <th className="num">Desconto</th>
-                                  <th className="num">Unit. Líq.</th>
-                                  <th className="num">Subtotal</th>
-                                </tr>
-                              </thead>
-                              <tbody>
+                            <>
+                              {/* Desktop Table */}
+                              <div className="receipt-desktop-table">
+                                <table className="receipt-mini-table">
+                                  <thead>
+                                    <tr>
+                                      <th>Produto</th>
+                                      <th>Categoria</th>
+                                      <th className="num">Qtd.</th>
+                                      <th className="num">Unit. Tabela</th>
+                                      <th className="num">Desconto</th>
+                                      <th className="num">Unit. Líq.</th>
+                                      <th className="num">Subtotal</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {itens.map((it, idx) => {
+                                      const bruto = (Number(it.valorTotal) || 0) + (Number(it.desconto) || 0)
+                                      const discPct = bruto > 0 && it.desconto > 0 ? (it.desconto / bruto) * 100 : 0
+                                      return (
+                                        <tr key={idx}>
+                                          <td className="bold-col">{it.descricao}</td>
+                                          <td>{it.categoria || 'Outros'}</td>
+                                          <td className="num">{fmtQtd(it.quantidade)} {it.unidade || 'UN'}</td>
+                                          <td className="num">{fmtBRL(it.valorUnitario)}</td>
+                                          <td className="num">
+                                            {it.desconto > 0 ? (
+                                              <span className="comp-disc-pill">
+                                                −{fmtBRL(it.desconto)} ({discPct.toFixed(0)}%)
+                                              </span>
+                                            ) : '—'}
+                                          </td>
+                                          <td className="num bold-col">{fmtBRL(it.valorUnitarioLiquido)}</td>
+                                          <td className="num bold-col">{fmtBRL(it.valorTotal)}</td>
+                                        </tr>
+                                      )
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+
+                              {/* Mobile Cards (Zero Horizontal Scroll) */}
+                              <div className="receipt-mobile-cards">
                                 {itens.map((it, idx) => {
                                   const bruto = (Number(it.valorTotal) || 0) + (Number(it.desconto) || 0)
                                   const discPct = bruto > 0 && it.desconto > 0 ? (it.desconto / bruto) * 100 : 0
                                   return (
-                                    <tr key={idx}>
-                                      <td className="bold-col">{it.descricao}</td>
-                                      <td>{it.categoria || 'Outros'}</td>
-                                      <td className="num">{fmtQtd(it.quantidade)} {it.unidade || 'UN'}</td>
-                                      <td className="num">{fmtBRL(it.valorUnitario)}</td>
-                                      <td className="num">
-                                        {it.desconto > 0 ? (
-                                          <span className="comp-disc-pill">
-                                            −{fmtBRL(it.desconto)} ({discPct.toFixed(0)}%)
-                                          </span>
-                                        ) : '—'}
-                                      </td>
-                                      <td className="num bold-col">{fmtBRL(it.valorUnitarioLiquido)}</td>
-                                      <td className="num bold-col">{fmtBRL(it.valorTotal)}</td>
-                                    </tr>
+                                    <div key={idx} className="rm-item-card">
+                                      <div className="rm-item-top">
+                                        <strong className="rm-item-name">{it.descricao}</strong>
+                                        <strong className="rm-item-total">{fmtBRL(it.valorTotal)}</strong>
+                                      </div>
+                                      <div className="rm-item-bottom">
+                                        <span className="rm-item-calc">
+                                          {fmtQtd(it.quantidade)} {it.unidade || 'UN'} × {fmtBRL(it.valorUnitarioLiquido)}
+                                          {it.desconto > 0 && (
+                                            <span className="rm-item-strike"> ({fmtBRL(it.valorUnitario)})</span>
+                                          )}
+                                        </span>
+                                        <div className="rm-item-badges">
+                                          <span className="receipt-meta-pill subtle">{it.categoria || 'Outros'}</span>
+                                          {it.desconto > 0 && (
+                                            <span className="comp-disc-pill">
+                                              −{fmtBRL(it.desconto)} ({discPct.toFixed(0)}%)
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
                                   )
                                 })}
-                              </tbody>
-                            </table>
+                              </div>
+                            </>
                           )}
                         </div>
                       )}
@@ -852,60 +889,94 @@ export default function ReceiptsPage({ isAdmin, onOpenImport, onBack, onPermissi
 
                         {isOpen && (
                           <div className="receipt-history-items">
-                            <table className="receipt-mini-table">
-                              <thead>
-                                <tr>
-                                  <th>Data</th>
-                                  <th>Estabelecimento</th>
-                                  <th className="num">Qtd.</th>
-                                  <th className="num">Unit. Tabela</th>
-                                  <th className="num">Desconto</th>
-                                  <th className="num">Unit. Líq.</th>
-                                  <th className="num">vs Anterior</th>
-                                  <th className="num">Total Pago</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {prod.entries.map((e, idx) => {
-                                  const isBest = prod.count > 1 && Math.abs(e.valorUnitarioLiquido - prod.minEntry.valorUnitarioLiquido) < 0.005
-                                  return (
-                                    <tr key={idx}>
-                                      <td>{fmtDate(e.date)}</td>
-                                      <td className="bold-col">
-                                        {e.store}
+                            <div className="receipt-desktop-table">
+                              <table className="receipt-mini-table">
+                                <thead>
+                                  <tr>
+                                    <th>Data</th>
+                                    <th>Estabelecimento</th>
+                                    <th className="num">Qtd.</th>
+                                    <th className="num">Unit. Tabela</th>
+                                    <th className="num">Desconto</th>
+                                    <th className="num">Unit. Líq.</th>
+                                    <th className="num">vs Anterior</th>
+                                    <th className="num">Total Pago</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {prod.entries.map((e, idx) => {
+                                    const isBest = prod.count > 1 && Math.abs(e.valorUnitarioLiquido - prod.minEntry.valorUnitarioLiquido) < 0.005
+                                    return (
+                                      <tr key={idx}>
+                                        <td>{fmtDate(e.date)}</td>
+                                        <td className="bold-col">
+                                          {e.store}
+                                          {isBest && <span className="comp-best-tag">Menor preço</span>}
+                                        </td>
+                                        <td className="num">{fmtQtd(e.quantidade)} {e.unidade}</td>
+                                        <td className="num">{fmtBRL(e.valorUnitario)}</td>
+                                        <td className="num">
+                                          {e.desconto > 0 ? (
+                                            <span className="comp-disc-pill">
+                                              −{fmtBRL(e.desconto)} ({e.descontoPct.toFixed(0)}%)
+                                            </span>
+                                          ) : '—'}
+                                        </td>
+                                        <td className="num bold-col">{fmtBRL(e.valorUnitarioLiquido)}</td>
+                                        <td className="num">
+                                          {e.diffPct === null ? (
+                                            <span className="comp-first-tag">1ª compra</span>
+                                          ) : Math.abs(e.diffUnit) < 0.01 ? (
+                                            <span className="comp-first-tag">Igual</span>
+                                          ) : e.diffUnit < 0 ? (
+                                            <span className="comparator-delta down">
+                                              ↓ {Math.abs(e.diffPct).toFixed(1)}% ({fmtBRL(e.economiaCompra)})
+                                            </span>
+                                          ) : (
+                                            <span className="comparator-delta up">
+                                              ↑ +{e.diffPct.toFixed(1)}% (+{fmtBRL(Math.abs(e.economiaCompra))})
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="num bold-col">{fmtBRL(e.valorTotal)}</td>
+                                      </tr>
+                                    )
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+
+                            <div className="receipt-mobile-cards">
+                              {prod.entries.map((e, idx) => {
+                                const isBest = prod.count > 1 && Math.abs(e.valorUnitarioLiquido - prod.minEntry.valorUnitarioLiquido) < 0.005
+                                return (
+                                  <div key={idx} className="rm-item-card">
+                                    <div className="rm-item-top">
+                                      <div className="rm-item-name">
+                                        <strong>{e.store}</strong>
                                         {isBest && <span className="comp-best-tag">Menor preço</span>}
-                                      </td>
-                                      <td className="num">{fmtQtd(e.quantidade)} {e.unidade}</td>
-                                      <td className="num">{fmtBRL(e.valorUnitario)}</td>
-                                      <td className="num">
-                                        {e.desconto > 0 ? (
-                                          <span className="comp-disc-pill">
-                                            −{fmtBRL(e.desconto)} ({e.descontoPct.toFixed(0)}%)
-                                          </span>
-                                        ) : '—'}
-                                      </td>
-                                      <td className="num bold-col">{fmtBRL(e.valorUnitarioLiquido)}</td>
-                                      <td className="num">
-                                        {e.diffPct === null ? (
-                                          <span className="comp-first-tag">1ª compra</span>
-                                        ) : Math.abs(e.diffUnit) < 0.01 ? (
-                                          <span className="comp-first-tag">Igual</span>
-                                        ) : e.diffUnit < 0 ? (
-                                          <span className="comparator-delta down">
-                                            ↓ {Math.abs(e.diffPct).toFixed(1)}% ({fmtBRL(e.economiaCompra)})
-                                          </span>
-                                        ) : (
-                                          <span className="comparator-delta up">
-                                            ↑ +{e.diffPct.toFixed(1)}% (+{fmtBRL(Math.abs(e.economiaCompra))})
+                                      </div>
+                                      <strong className="rm-item-total">{fmtBRL(e.valorUnitarioLiquido)}/{e.unidade}</strong>
+                                    </div>
+                                    <div className="rm-item-bottom">
+                                      <span className="rm-item-calc">
+                                        {fmtDate(e.date)} • {fmtQtd(e.quantidade)} {e.unidade} • Total {fmtBRL(e.valorTotal)}
+                                      </span>
+                                      <div className="rm-item-badges">
+                                        {e.desconto > 0 && (
+                                          <span className="comp-disc-pill">−{fmtBRL(e.desconto)} ({e.descontoPct.toFixed(0)}%)</span>
+                                        )}
+                                        {e.diffPct !== null && Math.abs(e.diffUnit) >= 0.01 && (
+                                          <span className={`comparator-delta ${e.diffUnit < 0 ? 'down' : 'up'}`}>
+                                            {e.diffUnit < 0 ? '↓' : '↑'} {e.diffUnit < 0 ? '' : '+'}{Math.abs(e.diffPct).toFixed(1)}%
                                           </span>
                                         )}
-                                      </td>
-                                      <td className="num bold-col">{fmtBRL(e.valorTotal)}</td>
-                                    </tr>
-                                  )
-                                })}
-                              </tbody>
-                            </table>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -990,53 +1061,92 @@ export default function ReceiptsPage({ isAdmin, onOpenImport, onBack, onPermissi
                       </div>
 
                       <div className="receipt-history-items" style={{ border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)' }}>
-                        <table className="receipt-mini-table">
-                          <thead>
-                            <tr>
-                              <th>Produto</th>
-                              <th className="num">Compra A ({twoReceiptsDiff.rA.storeName.slice(0, 14)})</th>
-                              <th className="num">Compra B ({twoReceiptsDiff.rB.storeName.slice(0, 14)})</th>
-                              <th className="num">Dif. Unit.</th>
-                              <th className="num">Variação</th>
-                              <th className="num">Impacto na Compra B</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {twoReceiptsDiff.matches.map(m => (
-                              <tr key={m.key}>
-                                <td className="bold-col">
-                                  {m.descricao}
-                                  <span className="report-cat-count"> ({fmtQtd(m.qtdB)} {m.unidade})</span>
-                                </td>
-                                <td className="num">{fmtBRL(m.unitA)}</td>
-                                <td className="num bold-col">{fmtBRL(m.unitB)}</td>
-                                <td className="num">
-                                  {Math.abs(m.diffUnit) < 0.01
-                                    ? '—'
-                                    : `${m.diffUnit > 0 ? '+' : '−'}${fmtBRL(Math.abs(m.diffUnit))}`}
-                                </td>
-                                <td className="num">
-                                  {Math.abs(m.diffUnit) < 0.01 ? (
-                                    <span className="comp-first-tag">Igual</span>
-                                  ) : m.diffUnit < 0 ? (
-                                    <span className="comparator-delta down">↓ {Math.abs(m.diffPct).toFixed(1)}%</span>
-                                  ) : (
-                                    <span className="comparator-delta up">↑ +{m.diffPct.toFixed(1)}%</span>
-                                  )}
-                                </td>
-                                <td className="num">
+                        <div className="receipt-desktop-table">
+                          <table className="receipt-mini-table">
+                            <thead>
+                              <tr>
+                                <th>Produto</th>
+                                <th className="num">Compra A ({twoReceiptsDiff.rA.storeName.slice(0, 14)})</th>
+                                <th className="num">Compra B ({twoReceiptsDiff.rB.storeName.slice(0, 14)})</th>
+                                <th className="num">Dif. Unit.</th>
+                                <th className="num">Variação</th>
+                                <th className="num">Impacto na Compra B</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {twoReceiptsDiff.matches.map(m => (
+                                <tr key={m.key}>
+                                  <td className="bold-col">
+                                    {m.descricao}
+                                    <span className="report-cat-count"> ({fmtQtd(m.qtdB)} {m.unidade})</span>
+                                  </td>
+                                  <td className="num">{fmtBRL(m.unitA)}</td>
+                                  <td className="num bold-col">{fmtBRL(m.unitB)}</td>
+                                  <td className="num">
+                                    {Math.abs(m.diffUnit) < 0.01
+                                      ? '—'
+                                      : `${m.diffUnit > 0 ? '+' : '−'}${fmtBRL(Math.abs(m.diffUnit))}`}
+                                  </td>
+                                  <td className="num">
+                                    {Math.abs(m.diffUnit) < 0.01 ? (
+                                      <span className="comp-first-tag">Igual</span>
+                                    ) : m.diffUnit < 0 ? (
+                                      <span className="comparator-delta down">↓ {Math.abs(m.diffPct).toFixed(1)}%</span>
+                                    ) : (
+                                      <span className="comparator-delta up">↑ +{m.diffPct.toFixed(1)}%</span>
+                                    )}
+                                  </td>
+                                  <td className="num">
+                                    {Math.abs(m.economiaNoItem) < 0.01 ? (
+                                      '—'
+                                    ) : m.economiaNoItem > 0 ? (
+                                      <strong className="text-green">Economizou {fmtBRL(m.economiaNoItem)}</strong>
+                                    ) : (
+                                      <strong className="text-red">+{fmtBRL(Math.abs(m.economiaNoItem))}</strong>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="receipt-mobile-cards">
+                          {twoReceiptsDiff.matches.map(m => (
+                            <div key={m.key} className="rm-item-card">
+                              <div className="rm-item-top">
+                                <strong className="rm-item-name">
+                                  {m.descricao} <span className="report-cat-count">({fmtQtd(m.qtdB)} {m.unidade})</span>
+                                </strong>
+                                {Math.abs(m.diffUnit) >= 0.01 && (
+                                  <span className={`comparator-delta ${m.diffUnit < 0 ? 'down' : 'up'}`}>
+                                    {m.diffUnit < 0 ? '↓' : '↑'} {m.diffUnit < 0 ? '' : '+'}{Math.abs(m.diffPct).toFixed(1)}%
+                                  </span>
+                                )}
+                              </div>
+                              <div className="rm-compare-grid">
+                                <div>
+                                  <span>Compra A</span>
+                                  <strong>{fmtBRL(m.unitA)}</strong>
+                                </div>
+                                <div>
+                                  <span>Compra B</span>
+                                  <strong>{fmtBRL(m.unitB)}</strong>
+                                </div>
+                                <div>
+                                  <span>Impacto</span>
                                   {Math.abs(m.economiaNoItem) < 0.01 ? (
-                                    '—'
+                                    <strong>Igual</strong>
                                   ) : m.economiaNoItem > 0 ? (
-                                    <strong className="text-green">Economizou {fmtBRL(m.economiaNoItem)}</strong>
+                                    <strong className="text-green">−{fmtBRL(m.economiaNoItem)}</strong>
                                   ) : (
                                     <strong className="text-red">+{fmtBRL(Math.abs(m.economiaNoItem))}</strong>
                                   )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </>
                   )}

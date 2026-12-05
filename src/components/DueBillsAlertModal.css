@@ -1,0 +1,371 @@
+/* ── Due Bills Alert Popup (Desktop & Mobile) ── */
+.due-alert-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1600;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  animation: fadeIn 0.18s ease;
+}
+
+.due-alert-modal {
+  width: 100%;
+  max-width: 500px;
+  max-height: 86dvh;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-top: 4px solid var(--amber);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: modalIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.due-alert-modal.urgent {
+  border-top-color: var(--red);
+}
+
+.due-alert-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 1.15rem 1.35rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.due-alert-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.due-alert-icon-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+.due-alert-icon-wrap.urgent {
+  background: var(--red-light);
+  color: var(--red-text);
+  border: 1px solid var(--red-border);
+}
+.due-alert-icon-wrap.warning {
+  background: var(--amber-light);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+
+.due-alert-pulse {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--red);
+  border: 2px solid var(--bg-surface);
+  animation: duePulse 1.6s infinite;
+}
+.due-alert-icon-wrap.warning .due-alert-pulse {
+  background: var(--amber);
+}
+
+@keyframes duePulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.7; }
+}
+
+.due-alert-title {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.due-alert-sub {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.due-alert-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.15rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.due-alert-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 1.75rem 1rem;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+.due-alert-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--green-light);
+  color: var(--green-text);
+  border: 1px solid var(--green-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+.due-alert-empty strong {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+
+.due-alert-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.due-alert-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.due-group-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+}
+.due-group-badge.urgent {
+  background: var(--red-light);
+  color: var(--red-text);
+  border: 1px solid var(--red-border);
+}
+.due-group-badge.warning {
+  background: var(--amber-light);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+
+.due-group-total {
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.due-group-total.urgent { color: var(--red-text); }
+.due-group-total.warning { color: var(--amber-text); }
+
+.due-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.due-bill-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--amber);
+}
+.due-bill-row.urgent {
+  border-left-color: var(--red);
+}
+
+.due-bill-cat-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.due-bill-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.due-bill-desc {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.due-bill-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.due-bill-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.due-bill-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.due-bill-val.urgent { color: var(--red-text); }
+.due-bill-val.warning { color: var(--amber-text); }
+
+.due-pay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--green-border);
+  background: var(--green-light);
+  color: var(--green-text);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.due-pay-btn:hover:not(:disabled) {
+  background: var(--brand);
+  color: #FFFFFF;
+  border-color: var(--brand);
+}
+.due-pay-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.due-alert-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0.95rem 1.35rem calc(0.95rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-surface-subtle);
+}
+
+/* Top Bar Notification Bell */
+.alert-bell-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  transition: all 0.18s ease;
+}
+.alert-bell-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.alert-bell-btn.has-urgent {
+  color: var(--red-text);
+  border-color: var(--red-border);
+  background: var(--red-light);
+}
+.alert-bell-btn.has-warning {
+  color: var(--amber-text);
+  border-color: var(--amber-border);
+  background: var(--amber-light);
+}
+.alert-bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--red);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--bg-surface);
+  font-variant-numeric: tabular-nums;
+}
+.alert-bell-btn.has-warning .alert-bell-badge {
+  background: var(--amber);
+}
+
+/* Mobile Styling — Centered Popup */
+@media (max-width: 560px) {
+  .due-alert-overlay {
+    padding: 0.85rem;
+    align-items: center;
+    justify-content: center;
+  }
+  .due-alert-modal {
+    max-height: 84dvh;
+    border-radius: 20px;
+  }
+  .due-bill-row {
+    flex-wrap: wrap;
+  }
+  .due-bill-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-subtle);
+  }
+  .due-alert-footer {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .due-alert-footer .btn-cancel,
+  .due-alert-footer .btn-save {
+    width: 100%;
+    justify-content: center;
+  }
+}
